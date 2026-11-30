@@ -9,6 +9,7 @@ import { syntaxTree } from '@codemirror/language';
 import { isolateHistory } from '@codemirror/commands';
 import { request, isMac } from '../host';
 import { appState } from '../state';
+import { inMath } from '../modals/mathPalette';
 
 const END = /^[ .,;:!?)\]]$/;
 const WORD = /[\p{L}'’]+$/u;
@@ -49,6 +50,7 @@ export async function changeWord(old: string, word: string, learned: boolean) {
 }
 
 function skip(view: EditorView, pos: number) {
+  if (inMath(view, pos)) return true;   // LaTeX: no corrections, no red underlines (\frac, \alpha …)
   for (let n: any = syntaxTree(view.state).resolveInner(pos, 1); n; n = n.parent) if (SKIP.test(n.name)) return true;
   return false;
 }

@@ -27,7 +27,7 @@ import { blockDrag, unwrapColumnsChange, sideBySideBlocksChange } from '../edito
 import { imagesBelowField, imageDrop, refreshImages, bumpImage, versionedURL, sideBySideChange, stackedChange, findEmbeds } from '../editor/images';
 import { pageBreakField, setPageBreaks } from '../editor/pageBreaks';
 import { codeLanguage, codeHighlightStyle } from '../editor/code';
-import { mathCompletion } from '../modals/mathPalette';
+import { mathCompletion, mathTab } from '../modals/mathPalette';
 import { render, COPY_ICON, CHECK_ICON } from '../../markdown';
 import { paginate, applyGeomVars, contentSize, whenImagesLoaded, scaleImages, editorTextWidth } from '../../paginate';
 import { pasteText, inCodeBlock, reindentPaste, fencedCodeAt, selectionToMarkdown, ORDO_MD, plainMarkdown, richHTML, wordSafeCode } from '../../clipboard';
@@ -212,7 +212,7 @@ export class MarkdownView extends View {
       search({ top: true, createPanel: createSearchPanel }),
       // ⌘C, then 1 or 2 right after: the same text again as plain Markdown / formatted text
       Prec.highest(keymap.of([{ key: '1', run: () => this.copyChordKey('markdown') }, { key: '2', run: () => this.copyChordKey('rich') }])),
-      Prec.high(keymap.of([{ key: 'Tab', run: acceptCompletion }])),
+      Prec.high(keymap.of([{ key: 'Tab', run: v => acceptCompletion(v) || mathTab(v, 1) }, { key: 'Shift-Tab', run: v => mathTab(v, -1) }])),
       Prec.highest(keymap.of([{ key: 'Enter', run: v => closeMathBlock(v) || closeCodeFence(v) || exitEmptyListItem(v) || exitEmptyQuote(v) || continueListText(v) }])),   // before Markdown's own Enter (also Prec.high)   // Tab takes the suggestion; without a list it indents as usual
       tagCase,
       wrapOnType,

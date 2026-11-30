@@ -105,6 +105,32 @@ export function inMath(view: EditorView | { state: EditorView['state'] }, pos: n
   return open;
 }
 
+/** Tab in a formula jumps to the next {…}: \frac{2|}{} → \frac{2}{|}; after the last one out of the formula.
+ *  Shift-Tab goes back to the previous {…}. Outside formulas Tab indents as usual. */
+export function mathTab(view: EditorView, dir: 1 | -1): boolean {
+  const { state } = view, sel = state.selection.main;
+  if (!sel.empty || state.selection.ranges.length > 1 || !inMath(view, sel.head)) return false;
+  const go = (pos: number) => { view.dispatch({ selection: { anchor: pos }, scrollIntoView: true, userEvent: 'select' }); return true; };
+  if (dir > 0) {
+    const text = state.doc.sliceString(sel.head, Math.min(state.doc.length, sel.head + 2000));
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (c === '\\') { i++; continue; }   // \{ \} \$ are characters, not groups
+      if (c === '{') return go(sel.head + i + 1);
+      if (c === '}') return go(sel.head + i + 1 + (text[i + 1] === '{' ? 1 : 0));
+      if (c === '$') { let e = i; while (text[e] === '$') e++; return go(sel.head + e); }   // end of the formula
+    }
+    return false;
+  }
+  const from = Math.max(0, sel.head - 2000);
+  const text = state.doc.sliceString(from, sel.head);
+  for (let i = text.length - 2; i >= 0; i--) {   // -2: the "{" right before the cursor is the group we are in
+    if (text[i] === '$' && text[i - 1] !== '\\') break;
+    if (text[i] === '{' && text[i - 1] !== '\\') return go(from + i + 1);
+  }
+  return false;
+}
+
 export function insertSnippet(view: EditorView, snippet: string, wrap: 'auto' | 'inline' | 'block' = 'auto') {
   const sel = view.state.selection.main;
   let text = snippet;
@@ -195,7 +221,8 @@ const COMMANDS: Completion[] = MATH.flatMap(c => c.items)
 
 /** `\fr…` inside math suggests \frac with a rendered preview. */
 export function mathCompletion(ctx: CompletionContext) {
-  const m = ctx.matchBefore(/\\[a-zA-Z]*/);
-  if (!m || !inMath({ state: ctx.state } as any, ctx.pos)) return null;
+  // only after "\" + a letter: "\\" (line break) and "\ " (space) are no commands – Enter used to take a suggestion there
+  const m = ctx.matchBefore(ctx.explicit ? /\\[a-zA-Z]*/ : /\\[a-zA-Z]+/);
+  if (!m || ctx.state.sliceDoc(m.from - 1, m.from) === '\\' || !inMath({ state: ctx.state } as any, ctx.pos)) return null;
   return { from: m.from, options: COMMANDS, validFor: /^\\[a-zA-Z]*$/ };
 }
