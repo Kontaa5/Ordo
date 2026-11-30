@@ -112,6 +112,15 @@ export function mathTab(view: EditorView, dir: 1 | -1): boolean {
   if (!sel.empty || state.selection.ranges.length > 1 || !inMath(view, sel.head)) return false;
   const go = (pos: number) => { view.dispatch({ selection: { anchor: pos }, scrollIntoView: true, userEvent: 'select' }); return true; };
   if (dir > 0) {
+    // \frac + Tab (without the suggestion list open) → \frac{|}{}
+    const line = state.doc.lineAt(sel.head), before = line.text.slice(0, sel.head - line.from);
+    const cmd = /\\[a-zA-Z]+$/.exec(before);
+    const snippet = cmd && before[cmd.index - 1] !== '\\' ? snippetFor(cmd[0]) : undefined;
+    if (cmd && snippet) {
+      const insert = snippet.replace('$0', ''), from = sel.head - cmd[0].length;
+      view.dispatch({ changes: { from, to: sel.head, insert }, selection: { anchor: from + snippet.indexOf('$0') }, scrollIntoView: true, userEvent: 'input.complete' });
+      return true;
+    }
     const text = state.doc.sliceString(sel.head, Math.min(state.doc.length, sel.head + 2000));
     for (let i = 0; i < text.length; i++) {
       const c = text[i];
@@ -218,6 +227,15 @@ const COMMANDS: Completion[] = MATH.flatMap(c => c.items)
     };
   })
   .filter((c, i, arr) => arr.findIndex(x => x.label === c.label) === i);
+
+/** Snippet with a cursor slot for a command name (\frac → \frac{$0}{}); only commands with braces/slots. */
+function snippetFor(name: string): string | undefined {
+  for (const c of MATH) for (const i of c.items) {
+    const sn = i.snippet ?? '';
+    if (sn.includes('$0') && /^\\[a-zA-Z]+/.exec(sn)?.[0] === name) return sn;
+  }
+  return undefined;
+}
 
 /** `\fr…` inside math suggests \frac with a rendered preview. */
 export function mathCompletion(ctx: CompletionContext) {
