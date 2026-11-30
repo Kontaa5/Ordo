@@ -583,6 +583,7 @@ final class ShellController: WebController {
            let page = try? JSONDecoder().decode(PageSettings.self, from: data) { options.page = page }
         options.tableOfContents = o["toc"] as? Bool ?? true
         options.titleHeadings = o["titles"] as? Bool ?? true
+        options.imageRefWidth = min(max((o["imageRef"] as? Double) ?? 0, 0), 10_000)
         let combined = o["combined"] as? Bool ?? true
         let name = ((o["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? v.name).replacingOccurrences(of: "/", with: "-")
 

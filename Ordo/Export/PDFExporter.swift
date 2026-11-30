@@ -7,6 +7,7 @@ struct ExportOptions {
     var page = PageSettings()
     var tableOfContents = true
     var titleHeadings = true
+    var imageRefWidth = 0.0   // the editor's text width in px: pictures keep their size relative to it
 }
 
 /// Renders notes into a paginated PDF. Layout and page breaks come from the
@@ -49,6 +50,7 @@ final class PDFExporter: NSObject, WKNavigationDelegate {
                 "geom": page.webGeom,
                 "toc": options.tableOfContents,
                 "titles": options.titleHeadings,
+                "imageRef": options.imageRefWidth,
                 "tocTitle": "Inhalt",
             ] as [String: Any],
         ]

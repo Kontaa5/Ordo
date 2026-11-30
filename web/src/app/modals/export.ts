@@ -6,6 +6,7 @@ import { h, icon, noteName, dirname, fuzzy } from '../dom';
 import { vault, PageSettings, ExportPreset } from '../store';
 import { request, on } from '../host';
 import { notice } from '../ui/notice';
+import { editorTextWidth } from '../../paginate';
 import { promptText, confirmDialog } from '../ui/modal';
 import { setting } from './tagRule';
 
@@ -191,7 +192,7 @@ export class ExportModal extends Modal {
     const off = on('export-progress', (p: number) => { this.progressEl.textContent = `Erzeuge PDF … ${Math.round(p * 100)} %`; });
     try {
       const name = this.tags.length ? this.tags.join(' ') : paths.length === 1 ? noteName(paths[0]) : vault.name;
-      const ok = await request<boolean>('export', { paths, options: { page: this.page, toc: this.toc && this.combined, titles: this.titles, combined: this.combined, name } });
+      const ok = await request<boolean>('export', { paths, options: { page: this.page, toc: this.toc && this.combined, titles: this.titles, combined: this.combined, name, imageRef: editorTextWidth() } });
       if (ok) { this.close(); notice(t('PDF exportiert.')); }
       else this.progressEl.textContent = '';
     } catch (e) {

@@ -5,10 +5,10 @@
 import './shared.css';
 import { setIndex, VaultIndex, PageGeom } from './vault';
 import { render } from './markdown';
-import { paginate, applyGeomVars, contentSize, whenImagesLoaded, Slice } from './paginate';
+import { paginate, applyGeomVars, contentSize, whenImagesLoaded, scaleImages, Slice } from './paginate';
 
 interface ExportNote { path: string; title: string; text: string }
-interface ExportOptions { geom: PageGeom; toc: boolean; titles: boolean; tocTitle: string }
+interface ExportOptions { geom: PageGeom; toc: boolean; titles: boolean; tocTitle: string; imageRef?: number }
 
 const viewport = document.getElementById('viewport')!;
 const tocEl = document.getElementById('toc')!;
@@ -36,6 +36,7 @@ const api = {
       return `<section class="note-start" data-note="${i}">${title}${render(n.text, { path: n.path, showProperties: false })}</section>`;
     }).join('');
     await whenImagesLoaded(contentEl);
+    scaleImages(contentEl, w, p.options.imageRef ?? 0);
 
     const showToc = p.options.toc && p.notes.length > 1;
     const tocRows = () => p.notes.map((n, i) =>

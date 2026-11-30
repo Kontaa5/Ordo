@@ -121,6 +121,31 @@ export function applyGeomVars(el: HTMLElement, g: PageGeom) {
   el.style.setProperty('--print-font', g.fontSize + 'px');
 }
 
+/** The editor's text width in px (readable line width or the whole editor). Pictures in the PDF keep their size
+ *  relative to it: a picture over 40 % of the editor line covers 40 % of the page width, not 300 px = 300 pt. */
+export function editorTextWidth(): number {
+  const el = document.querySelector<HTMLElement>('.workspace-leaf.mod-active .cm-content') ?? document.querySelector<HTMLElement>('.cm-content');
+  if (el && el.clientWidth > 0) {
+    const cs = getComputedStyle(el);
+    const w = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (w > 100) return w;
+  }
+  return parseFloat(getComputedStyle(document.body).getPropertyValue('--file-line-width')) || 700;
+}
+
+/** Scale the pictures of a rendered page body from editor size (`refWidth` px of text) to the page's text width. */
+export function scaleImages(el: HTMLElement, contentW: number, refWidth: number) {
+  if (!(refWidth > 0)) return;
+  const k = contentW / refWidth;
+  for (const img of Array.from(el.querySelectorAll<HTMLImageElement>('img.ordo-img'))) {
+    if (img.closest('.ordo-image-row')) continue;   // pictures side by side share the line anyway
+    const w = parseFloat(img.style.width), h = parseFloat(img.style.height);
+    if (w) img.style.width = w * k + 'px';
+    if (h) img.style.height = h * k + 'px';
+    if (!w && !h && img.naturalWidth) img.style.width = Math.min(img.naturalWidth, refWidth) * k + 'px';
+  }
+}
+
 export function whenImagesLoaded(el: HTMLElement): Promise<void> {
   const imgs = Array.from(el.querySelectorAll('img'));
   return Promise.all(imgs.map(img => img.complete ? Promise.resolve() :

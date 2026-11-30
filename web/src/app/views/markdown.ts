@@ -3,7 +3,7 @@
 
 import { EditorState, Extension, EditorSelection, Prec, ChangeSet, Text, Transaction } from '@codemirror/state';
 import { EditorView, keymap, drawSelection, dropCursor, rectangularSelection, crosshairCursor } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo, selectAll } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab, indentLess, undo, redo, selectAll } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxHighlighting, indentOnInput, bracketMatching, indentUnit, syntaxTree } from '@codemirror/language';
 import { completionStatus, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, CompletionContext, acceptCompletion } from '@codemirror/autocomplete';
@@ -19,7 +19,7 @@ import { hotkeyLabel, executeCommand } from '../commands';
 import { editorHost, EditorHost } from '../editor/host';
 import { livePreview } from '../editor/livePreview';
 import { selectionMark } from '../editor/selectionMark';
-import { renderedBlocksField, clickBelowLastBlock, closeMathBlock } from '../editor/blocks';
+import { renderedBlocksField, clickBelowLastBlock, closeMathBlock, closeCodeFence } from '../editor/blocks';
 import { arrows } from '../editor/arrows';
 import { tagCase } from '../editor/tagCase';
 import { wrapOnType } from '../editor/wrap';
@@ -29,7 +29,7 @@ import { pageBreakField, setPageBreaks } from '../editor/pageBreaks';
 import { codeLanguage, codeHighlightStyle } from '../editor/code';
 import { mathCompletion } from '../modals/mathPalette';
 import { render, COPY_ICON, CHECK_ICON } from '../../markdown';
-import { paginate, applyGeomVars, contentSize, whenImagesLoaded } from '../../paginate';
+import { paginate, applyGeomVars, contentSize, whenImagesLoaded, scaleImages, editorTextWidth } from '../../paginate';
 import { pasteText, inCodeBlock, reindentPaste, fencedCodeAt, selectionToMarkdown, ORDO_MD, plainMarkdown, richHTML, wordSafeCode } from '../../clipboard';
 import { createSearchPanel } from '../editor/searchPanel';
 import { headingFold, addReadingFolds, restoreFolds, foldAllHeadings } from '../editor/headingFold';
@@ -213,7 +213,7 @@ export class MarkdownView extends View {
       // ⌘C, then 1 or 2 right after: the same text again as plain Markdown / formatted text
       Prec.highest(keymap.of([{ key: '1', run: () => this.copyChordKey('markdown') }, { key: '2', run: () => this.copyChordKey('rich') }])),
       Prec.high(keymap.of([{ key: 'Tab', run: acceptCompletion }])),
-      Prec.highest(keymap.of([{ key: 'Enter', run: v => closeMathBlock(v) || exitEmptyQuote(v) || continueListText(v) }])),   // before Markdown's own Enter (also Prec.high)   // Tab takes the suggestion; without a list it indents as usual
+      Prec.highest(keymap.of([{ key: 'Enter', run: v => closeMathBlock(v) || closeCodeFence(v) || exitEmptyListItem(v) || exitEmptyQuote(v) || continueListText(v) }])),   // before Markdown's own Enter (also Prec.high)   // Tab takes the suggestion; without a list it indents as usual
       tagCase,
       wrapOnType,
       headingFold,
@@ -532,8 +532,14 @@ export class MarkdownView extends View {
     const line = this.editor.state.doc.lineAt(pos);
     let insert = text;
     if (ownLine) {
-      if (pos > line.from && line.text.slice(0, pos - line.from).trim()) insert = '\n' + insert;
-      insert += '\n';
+      // inside a list item the picture (table …) gets the item's indentation – otherwise it ends the list
+      const ind = listContentIndent(this.editor.state, line);
+      const before = pos > line.from && line.text.slice(0, pos - line.from).trim();
+      const first = before ? ind : ind.slice(Math.min(ind.length, pos - line.from));
+      insert = text.split('\n').map((l, i) => (i ? ind : first) + l).join('\n');
+      if (before) insert = '\n' + insert;
+      // at the end of a list line that has a next one, that line break is enough (an extra one would split the list)
+      if (!ind || pos < line.to || line.number === this.editor.state.doc.lines) insert += '\n';
     }
     this.editor.dispatch({ changes: { from: pos, insert }, selection: { anchor: pos + insert.length }, scrollIntoView: true });
     this.editor.focus();
@@ -960,10 +966,38 @@ async function measurePages(text: string, path: string) {
   applyGeomVars(el, g);
   el.innerHTML = render(text, { path, showProperties: false });
   await whenImagesLoaded(el);
+  scaleImages(el, contentSize(g).w, editorTextWidth());
   return paginate(el, contentSize(g).h);
 }
 
 registerView('markdown', leaf => new MarkdownView(leaf));
+
+/** Enter on an empty list item ("2. ", "- ", "- [ ] "): the marker goes away and the list ends, like Obsidian;
+ *  a nested item moves one level out. Markdown's default first pushed a blank line in front and kept the number. */
+function exitEmptyListItem(view: EditorView): boolean {
+  const { state } = view, sel = state.selection;
+  if (sel.ranges.length !== 1 || !sel.main.empty || completionStatus(state) === 'active') return false;
+  const line = state.doc.lineAt(sel.main.head);
+  const m = /^([ \t]*)(?:[-*+]|\d+[.)])(?:[ \t]+\[.\])?[ \t]*$/.exec(line.text);
+  if (!m || sel.main.head !== line.to) return false;
+  for (let n: any = syntaxTree(state).resolveInner(line.from, 1); n; n = n.parent) if (/^(FencedCode|CodeBlock)$/.test(n.name)) return false;
+  if (m[1]) return indentLess(view);
+  view.dispatch(state.update({ changes: { from: line.from, to: line.to, insert: '' }, selection: { anchor: line.from }, scrollIntoView: true, userEvent: 'delete' }));
+  return true;
+}
+
+/** Indentation that puts a new line inside the list item of `line` ("1. Text" → 3 spaces), or "". */
+function listContentIndent(state: EditorState, line: { from: number; text: string }): string {
+  const m = /^([ \t]*)((?:[-*+]|\d+[.)])[ \t]+(?:\[.\][ \t]+)?)/.exec(line.text);
+  if (m) return m[1] + ' '.repeat(m[2].length);
+  const ws = /^[ \t]+/.exec(line.text)?.[0];
+  if (!ws) return '';
+  for (let n: any = syntaxTree(state).resolveInner(line.from + ws.length, 1); n; n = n.parent) {
+    if (/^(FencedCode|CodeBlock|Blockquote)$/.test(n.name)) return '';
+    if (n.name === 'ListItem') return ws;
+  }
+  return '';
+}
 
 /** Enter on an empty quote/callout line ("> ") leaves the quote, like Obsidian: the line becomes a blank one
  *  (it ends the quote) and the cursor goes to a new line below – inside a list item with its indentation. */

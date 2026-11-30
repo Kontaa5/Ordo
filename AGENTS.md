@@ -20,7 +20,7 @@ Bauen, Release und Aufbau stehen auch in [docs/Entwicklung.md](docs/Entwicklung.
 - Im Editor wird in einem **Shadow-DOM** gemessen (`measureEl()` / `printStyles()` in `views/markdown.ts`), das nur `export.css` + KaTeX sieht. Grund (#23): Theme-/Snippet-CSS (`.markdown-rendered …`) wirkte sonst auf die Messung, aber nicht aufs PDF → Editor zeigte 11 Seiten, PDF hatte 6. Die Seitenansicht im Lesemodus rendert jede Seite ebenfalls im Shadow-DOM (Klicks über `e.composedPath()[0]`).
 - Neue Darstellungs-Regeln, die im PDF gelten sollen (z. B. Bild-Ausrichtung), gehören in `shared.css` unter `.print-body`, **nicht** nur in `app/ui.css`.
 - `.print-body` setzt Schriften selbst (`--font-text`, `--font-monospace`); `:host { all: initial }` blockt geerbte Theme-Werte (letter-spacing …).
-- Bildgröße `![[bild.png|300]]` = 300 CSS-px = 300 pt im PDF (Seite A4, 20 mm Rand ≈ 481 pt breit). Im breiten Editor wirkt das Bild deshalb kleiner als im PDF – gewollt, so rechnet auch Obsidian.
+- Bildgröße: Bilder sind im PDF **relativ zur Textbreite so groß wie im Editor** (Wunsch Gabriel). `scaleImages()` in `paginate.ts` rechnet mit `editorTextWidth()` (Breite von `.cm-content`) um: `|300` bei 700 px Editorbreite = 43 % der Seitenbreite. Die Breite geht als `imageRef` mit der Anfrage `export` an Swift und zurück in `export.ts`.
 - Erzwungener Umbruch: `%%pagebreak%%` (in Obsidian unsichtbar).
 
 ## Wie ich arbeiten will
@@ -144,4 +144,4 @@ git add Casks/ordo.rb project.yml Ordo.xcodeproj Ordo/Resources/Web && git commi
 - 0.1.16: Versionen (Git-Sicherungen einer Notiz) ansehen/wiederherstellen, Enter in eingerückten Listen, Rechtschreibung nur einzelne Wörter
 - 0.1.17: Versionen als eigene Leiste rechts, Hinweisboxen mit Enter verlassen
 - 0.1.18: Fenster zoomt nicht mehr zufällig (#24), Klick in der Dateiliste öffnet im aktuellen Tab (#25)
-- noch nicht veröffentlicht: LaTeX-Live-Vorschau unter der Formel, solange der Cursor drin ist (`mathPreviews` in `editor/blocks.ts`); `$$` + Enter setzt das schließende `$$` (`closeMathBlock`)
+- noch nicht veröffentlicht: LaTeX-Live-Vorschau unter der Formel, solange der Cursor drin ist (`mathPreviews` in `editor/blocks.ts`); `$$` + Enter setzt das schließende `$$` (`closeMathBlock`); ```` ```sql ```` + Enter setzt den schließenden Zaun (`closeCodeFence`); Enter auf leerer Listen-Nummer („2. “) beendet die Liste (`exitEmptyListItem`); Bild in einer Listenzeile wird mit eingerückt (`insertAt`); Bilder im PDF so groß wie im Editor

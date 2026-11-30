@@ -210,8 +210,38 @@ export function closeMathBlock(view: EditorView): boolean {
     else if (text.endsWith('$$')) open = false;
   }
   if (open) return false;   // this "$$" closes a formula
+  let below = 0;   // an odd number of "$$" lines further down: one of them closes this formula already
+  for (let i = line.number + 1; i <= state.doc.lines; i++) if (state.doc.line(i).text.trim() === '$$') below++;
+  if (below % 2) return false;
   const indent = /^\s*/.exec(line.text)![0];
   view.dispatch({ changes: { from: line.to, insert: `\n${indent}\n${indent}$$` }, selection: { anchor: line.to + 1 + indent.length }, userEvent: 'input', scrollIntoView: true });
+  return true;
+}
+
+/** Enter after an opening code fence ("```sql"): the closing fence comes right away, the cursor in between –
+ *  like a bracket. Only if the fence opens a block that is not closed yet. */
+export function closeCodeFence(view: EditorView): boolean {
+  const { state } = view;
+  const sel = state.selection.main;
+  if (!sel.empty || state.selection.ranges.length > 1) return false;
+  const line = state.doc.lineAt(sel.head);
+  const m = /^([ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?)(`{3,}|~{3,})([^`\s]*)[ \t]*$/.exec(line.text);
+  if (!m || sel.head !== line.to) return false;
+  const fence = m[2];
+  const isFence = (text: string) => { const f = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})/.exec(text); return f && f[1][0] === fence[0] ? f[1] : null; };
+  let openFence: string | null = null;   // fences above pair up: opener, then a closer at least as long
+  for (let i = 1; i < line.number; i++) {
+    const f = isFence(state.doc.line(i).text);
+    if (!f) continue;
+    if (!openFence) openFence = f;
+    else if (f.length >= openFence.length && /^[ \t]*[`~]+[ \t]*$/.test(state.doc.line(i).text)) openFence = null;
+  }
+  if (openFence) return false;   // this line closes a block
+  let below = 0;   // fences further down: an odd number means one of them closes this block already
+  for (let i = line.number + 1; i <= state.doc.lines; i++) if (isFence(state.doc.line(i).text)) below++;
+  if (below % 2) return false;
+  const indent = ' '.repeat(m[1].length);   // in a list item the code sits under the text, not under the marker
+  view.dispatch({ changes: { from: line.to, insert: `\n${indent}\n${indent}${fence}` }, selection: { anchor: line.to + 1 + indent.length }, userEvent: 'input', scrollIntoView: true });
   return true;
 }
 

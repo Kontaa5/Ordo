@@ -13,6 +13,7 @@ import type { Scheme } from './appearance';
 import { appState } from './state';
 import { Menu } from './ui/menu';
 import { notice } from './ui/notice';
+import { editorTextWidth } from '../paginate';
 import { FileExplorer } from './panes/fileExplorer';
 import { SearchPane, TagsPane, BacklinksPane, OutgoingPane, OutlinePane, AutomationPane, VersionsPane } from './panes/sidePanes';
 import { QuickSwitcher, CommandPalette, rememberRecent } from './modals/fileModals';
@@ -139,7 +140,7 @@ function registerCommands() {
 async function quickExport(path: string) {
   const n = notice(t('Erzeuge PDF …'), { timeout: 60000 });
   try {
-    const ok = await request<boolean>('export', { paths: [path], options: { page: vault.settings.page, toc: false, titles: true, combined: true, name: noteName(path) } });
+    const ok = await request<boolean>('export', { paths: [path], options: { page: vault.settings.page, toc: false, titles: true, combined: true, name: noteName(path), imageRef: editorTextWidth() } });
     n.close();
     if (ok) notice(t('PDF exportiert.'));
   } catch (e) { n.close(); notice(t('Fehler: ') + e); }
