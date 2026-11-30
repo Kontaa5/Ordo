@@ -119,3 +119,22 @@ div.callout[data-callout="blank"] { background: none; border: 0; padding: 0; mix
 div.callout[data-callout="blank"] > .callout-title { display: none; }
 div.callout[data-callout="blank"] > .callout-content { padding: 0; }
 div.callout[data-callout="blank"] > .callout-content > :first-child { margin-top: 0; }
+
+/* ```functionplot: a quiet, minimal graph (same look in the editor, reading view and PDF) */
+.ordo-plot { margin: 0.8em auto; max-width: 560px; }
+.ordo-plot svg { display: block; width: 100%; height: auto; overflow: hidden; }
+.ordo-plot-axis, .ordo-plot-tick { fill: none; stroke: var(--text-faint, #999); stroke-width: 1; }
+.ordo-plot-grid { fill: none; stroke: var(--text-faint, #999); stroke-width: 1; opacity: 0.18; }
+.ordo-plot-labels text { font-family: var(--font-text, -apple-system, sans-serif); font-size: 12px; fill: var(--text-faint, #999); font-variant-numeric: tabular-nums;
+  paint-order: stroke; stroke: var(--background-primary, #fff); stroke-width: 4px; stroke-linejoin: round; }   /* halo: readable over curves */
+.ordo-plot-labels .ordo-plot-name { fill: var(--text-muted, #666); font-style: italic; }
+.ordo-plot-curve { fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.ordo-plot-fname { fill: currentColor; paint-order: stroke; stroke: var(--background-primary, #fff); stroke-width: 4px; stroke-linejoin: round; font-family: KaTeX_Math, "Times New Roman", serif; font-style: italic; font-size: 16px; }
+.ordo-plot-c0 { color: rgb(var(--color-blue-rgb, 8, 109, 221)); }
+.ordo-plot-c1 { color: rgb(var(--color-red-rgb, 233, 49, 71)); }
+.ordo-plot-c2 { color: rgb(var(--color-green-rgb, 8, 185, 78)); }
+.ordo-plot-c3 { color: rgb(var(--color-orange-rgb, 236, 117, 0)); }
+.ordo-plot-c4 { color: rgb(var(--color-purple-rgb, 120, 82, 238)); }
+.ordo-plot-c5 { color: rgb(var(--color-cyan-rgb, 0, 191, 188)); }
+.ordo-plot-title { text-align: center; font-size: 0.9em; color: var(--text-muted, #666); margin-bottom: 2px; }
+.ordo-plot-error { margin-top: 4px; font-family: var(--font-monospace, monospace); font-size: 0.8em; color: rgb(var(--color-red-rgb, 233, 49, 71)); }

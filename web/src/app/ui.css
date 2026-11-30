@@ -632,6 +632,8 @@ body.is-mobile .ordo-image-tools { opacity: 1; }
 /* live preview under a formula while the cursor is in it (blocks.ts) */
 .ordo-math-live { text-align: center; overflow-x: auto; overflow-y: hidden; margin: 2px 0 6px; padding: 6px 8px; border-radius: var(--radius-s); background: var(--background-secondary); cursor: default; user-select: none; }
 .ordo-math-live .katex-display { margin: 0; }
+.ordo-plot-live { --background-primary: var(--background-secondary); margin: 2px 0 6px; padding: 6px 8px; border-radius: var(--radius-s); background: var(--background-secondary); cursor: default; user-select: none; }
+.ordo-plot-live .ordo-plot { margin: 0 auto; }
 
 .metadata-container { padding: var(--size-4-2) 0 var(--size-4-3); margin-bottom: var(--size-4-2); border-bottom: 1px solid var(--metadata-divider-color); font-family: var(--font-interface); font-size: var(--font-ui-small); }
 .metadata-properties-heading { color: var(--text-muted); font-weight: var(--font-semibold); margin-bottom: 6px; }

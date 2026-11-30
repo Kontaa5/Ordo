@@ -3,6 +3,7 @@
 // Every block carries data-line so pages can be mapped back to source lines.
 
 import MarkdownIt from 'markdown-it';
+import { renderPlot } from './plot';
 import DOMPurify from 'dompurify';
 import type { StateInline, StateCore, Token } from 'markdown-it';
 import { resolve, fileURL, IMAGE_EXT, parseImageOpts, basename } from './vault';
@@ -212,6 +213,7 @@ md.core.ruler.push('data_line', (state: StateCore) => {
 md.renderer.rules.fence = (tokens: Token[], idx) => {
   const t = tokens[idx];
   const lang = (t.info || '').trim().split(/\s+/)[0];
+  if (lang === 'functionplot') return renderPlot(t.content).replace('<div class="ordo-plot">', `<div class="ordo-plot" data-line="${t.map?.[0] ?? 0}">`) + '\n';
   const code = lang ? highlightToHTML(t.content.replace(/\n$/, ''), lang) : esc(t.content.replace(/\n$/, ''));
   const cls = lang ? ` class="language-${esc(lang)}"` : '';
   return `<pre${cls} data-line="${t.map?.[0] ?? 0}"><code${cls}>${code}</code><button class="copy-code-button" aria-label="Kopieren" title="Kopieren">${COPY_ICON}</button></pre>\n`;

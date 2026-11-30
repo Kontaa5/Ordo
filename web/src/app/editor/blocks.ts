@@ -13,7 +13,7 @@ import { ICONS } from '../icons';
 
 import { t } from '../i18n';
 import { COL_START, COL_END } from '../../columns';
-export interface RenderedBlock { from: number; to: number; kind: 'properties' | 'callout' | 'table' | 'math'; text: string }
+export interface RenderedBlock { from: number; to: number; kind: 'properties' | 'callout' | 'table' | 'math' | 'plot'; text: string }
 
 function touchesSel(state: EditorState, from: number, to: number) {
   for (const r of state.selection.ranges) if (r.from <= to && r.to >= from) return true;
@@ -45,6 +45,9 @@ function candidateBlocks(state: EditorState): RenderedBlock[] {
       } else if (n.name === 'Table') {
         const first = doc.lineAt(n.from), last = doc.lineAt(n.to);
         out.push({ from: first.from, to: last.to, kind: 'table', text: doc.sliceString(first.from, last.to) });
+      } else if (n.name === 'FencedCode' && /^functionplot\b/.test(doc.sliceString(n.getChild('CodeInfo')?.from ?? n.from, n.getChild('CodeInfo')?.to ?? n.from))) {
+        const first = doc.lineAt(n.from), last = doc.lineAt(n.to);
+        if (last.number > first.number) out.push({ from: first.from, to: last.to, kind: 'plot', text: doc.sliceString(first.from, last.to) });
       } else if (n.name === 'BulletList' || n.name === 'OrderedList' || n.name === 'ListItem') {
         scan(n);
       }
@@ -176,6 +179,19 @@ class MathPreviewWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
+class PlotPreviewWidget extends WidgetType {
+  constructor(readonly text: string) { super(); }
+  eq(o: PlotPreviewWidget) { return o.text === this.text; }
+  toDOM() {
+    const el = document.createElement('div');
+    el.className = 'ordo-plot-live markdown-rendered';
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = render(this.text, { path: '', showProperties: false });   // sanitized; the plot escapes its own text
+    return el;
+  }
+  ignoreEvent() { return true; }
+}
+
 const INLINE_MATH = /\$\$([^$\n]+)\$\$|(?<![\\$])\$(?![\s$])([^$\n]*?[^\s\\$])\$(?![\d$])/g;   // same as the live preview
 
 function mathPreviews(state: EditorState): Range<Decoration>[] {
@@ -184,6 +200,9 @@ function mathPreviews(state: EditorState): Range<Decoration>[] {
     out.push(Decoration.widget({ widget: new MathPreviewWidget(tex, display), block: true, side: 1 }).range(at));
   // $$ … $$ over several lines
   for (const b of candidateBlocks(state)) if (b.kind === 'math' && b.text && touchesSel(state, b.from, b.to)) preview(b.text, true, b.to);
+  // ```functionplot being edited: the graph below, updated with every key
+  for (const b of candidateBlocks(state)) if (b.kind === 'plot' && touchesSel(state, b.from, b.to))
+    out.push(Decoration.widget({ widget: new PlotPreviewWidget(b.text), block: true, side: 1 }).range(b.to));
   // $…$ and $$…$$ inside a line: below that line
   const seen = new Set<number>();
   for (const r of state.selection.ranges) {
