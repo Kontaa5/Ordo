@@ -62,6 +62,26 @@ enum DebugScript {
                         try? await Task.sleep(for: .milliseconds(120))
                     }
                 }
+                // {"keys": [["{", 28, "option", "8"], ["\\", 26, "option+shift", "7"]]}: char, keyCode, modifiers, char without modifiers: key events with modifiers (keyboard layouts like Austrian)
+                if let keys = step["keys"] as? [[Any]], let window = model.shell.webView.window {
+                    window.makeFirstResponder(model.shell.webView)
+                    for k in keys {
+                        guard k.count >= 2, let s = k[0] as? String, let code = k[1] as? Int else { continue }
+                        let mods = (k.count > 2 ? k[2] as? String : nil) ?? ""
+                        let base = (k.count > 3 ? k[3] as? String : nil) ?? s
+                        var flags: NSEvent.ModifierFlags = []
+                        if mods.contains("option") { flags.insert(.option) }
+                        if mods.contains("shift") { flags.insert(.shift) }
+                        for type in [NSEvent.EventType.keyDown, .keyUp] {
+                            if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                                        windowNumber: window.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: base,
+                                                        isARepeat: false, keyCode: UInt16(code)) {
+                                window.sendEvent(e)
+                            }
+                        }
+                        try? await Task.sleep(for: .milliseconds(120))
+                    }
+                }
                 // {"drag": [x1, y1, x2, y2]} in page coordinates: real mouse down / drag / up through AppKit
                 var drag = step["drag"] as? [Double]
                 if let js = step["dragjs"] as? String {   // {"dragjs": "return [x1, y1, x2, y2]"}: coordinates computed in the page

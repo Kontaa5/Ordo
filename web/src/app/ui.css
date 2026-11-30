@@ -629,6 +629,9 @@ body.is-mobile .ordo-image-tools { opacity: 1; }
 .ordo-rendered-block.markdown-rendered > :first-child { margin-top: 0; } .ordo-rendered-block.markdown-rendered > :last-child { margin-bottom: 0; }
 .math-block { text-align: center; overflow-x: auto; padding: 4px 0; }
 .math { cursor: var(--cursor); }
+/* live preview under a formula while the cursor is in it (blocks.ts) */
+.ordo-math-live { text-align: center; overflow-x: auto; overflow-y: hidden; margin: 2px 0 6px; padding: 6px 8px; border-radius: var(--radius-s); background: var(--background-secondary); cursor: default; user-select: none; }
+.ordo-math-live .katex-display { margin: 0; }
 
 .metadata-container { padding: var(--size-4-2) 0 var(--size-4-3); margin-bottom: var(--size-4-2); border-bottom: 1px solid var(--metadata-divider-color); font-family: var(--font-interface); font-size: var(--font-ui-small); }
 .metadata-properties-heading { color: var(--text-muted); font-weight: var(--font-semibold); margin-bottom: 6px; }

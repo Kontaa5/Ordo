@@ -110,6 +110,7 @@ ORDO_DEBUG_SCRIPT=/pfad/steps.json build.noindex/dd/Build/Products/Debug/Ordo.ap
 - **Achtung localStorage:** Der Debug-Build teilt `localStorage` mit Gabriels echter Ordo-App (z. B. `ordo:showPageBreaks`). Im Skript den alten Wert merken und am Ende zurücksetzen.
 - PDF ohne Dialog: `ORDO_DEBUG_EXPORT_DIR=/ordner` setzen, dann im Skript `window.ordo.debug.request('export', {paths:['Notiz.md'], options:{page: window.ordo.debug.vault.settings.page, toc:false, titles:true, combined:true, name:'X'}})`. Seitentext prüfen mit PDFKit (`PDFDocument(url:).page(at:).string`).
 - Seitenumbruch-Linien sind CodeMirror-Widgets: nur sichtbare stehen im DOM. Zum Zählen durchscrollen (oder `view.pages` lesen). Datei im Lesemodus: `getActiveMarkdownView().toggleMode()`.
+- Tastatur wie bei Gabriel (österreichisch): Schritt `{"keys": [["\\", 26, "option+shift", "7"], ["{", 28, "option", "8"], ["$", 21, "shift", "4"], ["\r", 36, "", "\r"]]}` (Zeichen, keyCode, Modifier, Grundzeichen). Mit `ORDO_DEBUG_FOCUS=1` bekommt der Editor echten Fokus (sonst zeigt die Live-Vorschau Widgets wie ohne Cursor) – holt kurz das Fenster nach vorne.
 - Theme-Probleme nachstellen: `.obsidian/snippets/x.css` + `.obsidian/appearance.json` `{"enabledCssSnippets":["x"]}` im Test-Vault.
 - Hinweis: In zsh ist `log` ein Builtin, für Systemlogs also `/usr/bin/log show …` verwenden.
 
@@ -139,4 +140,8 @@ git add Casks/ordo.rb project.yml Ordo.xcodeproj Ordo/Resources/Web && git commi
 - 0.1.12: „Demo löschen“ nur bei echter Demo, `openVault` nur bekannte Ordner, keine Schreib-/Lesezugriffe über Symlink-Unterordner in `.ordo`/`.obsidian`, versteckte Ordner nicht über `ordo://`, Git-Konfliktkopien binär korrekt, PDF-Export überschreibt nichts
 - 0.1.13: GitHub-Issues: Suchfeld wie Obsidian, Überschriften einklappen, Farbschema-Menü, Listen einheitlich eingerückt, Auswahl im Codeblock sichtbar, Code-Einfügen mit Zeilen, Schnellwechsler mit Tags + Tippfehlern, Grammatik/Autokorrektur, Commit-Nachricht mit Notiznamen, fett = schwarz/weiß, breitere Ränder
 - 0.1.14: Wörterbuch in den Einstellungen, Einstellungssuche, Codeblöcke und Kopieren (#19–#22), ⌘⇧T, Link-Ziel beim Drüberfahren
-- noch nicht veröffentlicht (#23): Seitenumbruch-Linien/Seitenansicht stimmen mit Theme wieder mit dem PDF überein (Shadow-DOM-Messung), Bild-Ausrichtung `|center`/`|right` auch im PDF, keine waagrechte Scrollleiste in der Seitenansicht
+- 0.1.15: Seitenumbruch-Linien/Seitenansicht stimmen mit Theme mit dem PDF überein (Shadow-DOM-Messung, #23), Bild-Ausrichtung auch im PDF
+- 0.1.16: Versionen (Git-Sicherungen einer Notiz) ansehen/wiederherstellen, Enter in eingerückten Listen, Rechtschreibung nur einzelne Wörter
+- 0.1.17: Versionen als eigene Leiste rechts, Hinweisboxen mit Enter verlassen
+- 0.1.18: Fenster zoomt nicht mehr zufällig (#24), Klick in der Dateiliste öffnet im aktuellen Tab (#25)
+- noch nicht veröffentlicht: LaTeX-Live-Vorschau unter der Formel, solange der Cursor drin ist (`mathPreviews` in `editor/blocks.ts`); `$$` + Enter setzt das schließende `$$` (`closeMathBlock`)

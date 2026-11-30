@@ -19,7 +19,7 @@ import { hotkeyLabel, executeCommand } from '../commands';
 import { editorHost, EditorHost } from '../editor/host';
 import { livePreview } from '../editor/livePreview';
 import { selectionMark } from '../editor/selectionMark';
-import { renderedBlocksField, clickBelowLastBlock } from '../editor/blocks';
+import { renderedBlocksField, clickBelowLastBlock, closeMathBlock } from '../editor/blocks';
 import { arrows } from '../editor/arrows';
 import { tagCase } from '../editor/tagCase';
 import { wrapOnType } from '../editor/wrap';
@@ -213,7 +213,7 @@ export class MarkdownView extends View {
       // ⌘C, then 1 or 2 right after: the same text again as plain Markdown / formatted text
       Prec.highest(keymap.of([{ key: '1', run: () => this.copyChordKey('markdown') }, { key: '2', run: () => this.copyChordKey('rich') }])),
       Prec.high(keymap.of([{ key: 'Tab', run: acceptCompletion }])),
-      Prec.highest(keymap.of([{ key: 'Enter', run: v => exitEmptyQuote(v) || continueListText(v) }])),   // before Markdown's own Enter (also Prec.high)   // Tab takes the suggestion; without a list it indents as usual
+      Prec.highest(keymap.of([{ key: 'Enter', run: v => closeMathBlock(v) || exitEmptyQuote(v) || continueListText(v) }])),   // before Markdown's own Enter (also Prec.high)   // Tab takes the suggestion; without a list it indents as usual
       tagCase,
       wrapOnType,
       headingFold,

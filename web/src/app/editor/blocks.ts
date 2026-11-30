@@ -8,6 +8,7 @@ import { Decoration, DecorationSet, EditorView, ViewPlugin, WidgetType } from '@
 import { render, toggleCallout } from '../../markdown';
 import { renderMath } from '../../math';
 import { editorHost } from './host';
+import { inCode } from './livePreview';
 import { ICONS } from '../icons';
 
 import { t } from '../i18n';
@@ -156,9 +157,68 @@ export function propertiesHTML(yaml: string): string {
   return `<div class="metadata-properties-heading"><div class="metadata-properties-title">Eigenschaften</div></div><div class="metadata-content"><div class="metadata-properties">${rows.join('') || '<div class="metadata-property-empty">Keine Eigenschaften</div>'}</div></div>`;
 }
 
+/** While the cursor is in a formula, the finished formula is shown right below it and updates with every key (like Obsidian). */
+class MathPreviewWidget extends WidgetType {
+  constructor(readonly tex: string, readonly display: boolean) { super(); }
+  eq(o: MathPreviewWidget) { return o.tex === this.tex && o.display === this.display; }
+  toDOM() {
+    const el = document.createElement('div');
+    el.className = 'ordo-math-live';
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = renderMath(this.tex, this.display);   // KaTeX output: the TeX is escaped, errors show as red text
+    return el;
+  }
+  ignoreEvent() { return true; }
+}
+
+const INLINE_MATH = /\$\$([^$\n]+)\$\$|(?<![\\$])\$(?![\s$])([^$\n]*?[^\s\\$])\$(?![\d$])/g;   // same as the live preview
+
+function mathPreviews(state: EditorState): Range<Decoration>[] {
+  const out: Range<Decoration>[] = [];
+  const preview = (tex: string, display: boolean, at: number) =>
+    out.push(Decoration.widget({ widget: new MathPreviewWidget(tex, display), block: true, side: 1 }).range(at));
+  // $$ … $$ over several lines
+  for (const b of candidateBlocks(state)) if (b.kind === 'math' && b.text && touchesSel(state, b.from, b.to)) preview(b.text, true, b.to);
+  // $…$ and $$…$$ inside a line: below that line
+  const seen = new Set<number>();
+  for (const r of state.selection.ranges) {
+    const line = state.doc.lineAt(r.head);
+    if (seen.has(line.number)) continue;
+    seen.add(line.number);
+    for (const m of line.text.matchAll(INLINE_MATH)) {
+      const s = line.from + m.index!, e = s + m[0].length;
+      if (!touchesSel(state, s, e) || inCode(state, s)) continue;
+      const tex = (m[1] ?? m[2]).trim();
+      if (tex) preview(tex, m[1] != null, line.to);
+    }
+  }
+  return out;
+}
+
+/** Enter at the end of a line that is only "$$" and opens a formula: the closing "$$" comes right away,
+ *  the cursor in between – an open "$$" would otherwise swallow the next formula further down. */
+export function closeMathBlock(view: EditorView): boolean {
+  const { state } = view;
+  const sel = state.selection.main;
+  if (!sel.empty || state.selection.ranges.length > 1) return false;
+  const line = state.doc.lineAt(sel.head);
+  if (sel.head !== line.to || line.text.trim() !== '$$' || inCode(state, line.from)) return false;
+  let open = false;   // pairs as in candidateBlocks: a "$$" line opens, the next line ending in "$$" closes
+  for (let i = 1; i < line.number; i++) {
+    const text = state.doc.line(i).text.trim();
+    if (!open) open = text === '$$';
+    else if (text.endsWith('$$')) open = false;
+  }
+  if (open) return false;   // this "$$" closes a formula
+  const indent = /^\s*/.exec(line.text)![0];
+  view.dispatch({ changes: { from: line.to, insert: `\n${indent}\n${indent}$$` }, selection: { anchor: line.to + 1 + indent.length }, userEvent: 'input', scrollIntoView: true });
+  return true;
+}
+
 function build(state: EditorState): DecorationSet {
   const decos: Range<Decoration>[] = renderedBlocks(state).map(b =>
     Decoration.replace({ widget: new BlockWidget(b), block: true }).range(b.from, b.to));
+  decos.push(...mathPreviews(state));
   return Decoration.set(decos, true);
 }
 
