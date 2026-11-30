@@ -6,9 +6,18 @@ import type { StateInline, StateBlock } from 'markdown-it';
 
 function esc(s: string) { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); }
 
+/** Several lines with \\ but no environment: KaTeX stacks them without spacing, so tall parts (fractions)
+ *  overlap. As "gathered" every line gets its full height (+ a bit of air) and stays centred (like Obsidian). */
+export function texForDisplay(tex: string): string {
+  if (!/\\\\/.test(tex) || /\\begin\s*\{/.test(tex)) return tex;
+  const body = tex.replace(/(?:\s*\\\\\s*)+$/, '');   // a trailing \\ would add an empty line
+  const spaced = body.replace(/\\\\(?!\s*\[)/g, '\\\\[0.8em]');   // a bit of air between the lines (unless one is given)
+  return '\\begin{gathered}' + spaced + '\n\\end{gathered}';   // \n: a % comment in the last line must not hide the end
+}
+
 export function renderMath(tex: string, display: boolean): string {
   let html: string;
-  try { html = katex.renderToString(tex, { displayMode: display, throwOnError: false, output: 'html', strict: 'ignore' }); }
+  try { html = katex.renderToString(display ? texForDisplay(tex) : tex, { displayMode: display, throwOnError: false, output: 'html', strict: 'ignore' }); }
   catch { html = `<code>${esc(tex)}</code>`; }
   return display
     ? `<div class="math math-block" data-tex="${esc(tex)}" data-display="1">${html}</div>`

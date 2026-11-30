@@ -10,7 +10,7 @@ import { renderMath } from '../../math';
 import { editorHost } from './host';
 import { ImageWidget, findEmbeds, imageRow, refreshImages } from './images';
 import { COPY_ICON, CHECK_ICON } from '../../markdown';
-import { NoteEmbedWidget, renderedBlocks } from './blocks';
+import { NoteEmbedWidget, renderedBlocks, editedMath } from './blocks';
 
 import { t } from '../i18n';
 import { icon } from '../dom';
@@ -197,6 +197,8 @@ function build(view: EditorView): DecorationSet {
   const free = (a: number, b: number) => !taken.some(([x, y]) => a < y && b > x);
   const blocks = renderedBlocks(state);
   const inBlock = (pos: number) => blocks.some(b => pos >= b.from && pos <= b.to);
+  const mathSrc = editedMath(state);   // $$ … $$ being edited: plain TeX, no *italic*, no hidden characters
+  const inMathSrc = (pos: number) => mathSrc.some(b => pos >= b.from && pos <= b.to);
   if (fm && !blocks.some(b => b.kind === 'properties')) {
     const last = state.doc.lineAt(fm.to).number;
     for (let i = 1; i <= last; i++) {
@@ -214,6 +216,7 @@ function build(view: EditorView): DecorationSet {
       const line = state.doc.line(ln);
       if (fm && line.to <= fm.to) continue;
       if (inBlock(line.from)) continue;
+      if (inMathSrc(line.from)) { decos.push(lineCls('ordo-math-source').range(line.from)); continue; }
       const text = line.text;
       if (!text) continue;
       const lineActive = lines.has(ln);
@@ -310,6 +313,7 @@ function build(view: EditorView): DecorationSet {
         if (fm && node.from <= fm.to) return node.to > fm.to ? undefined : false;
         // skip nodes that lie inside a rendered block (not the document node that merely starts there)
         if (blocks.some(b => node.from >= b.from && node.to <= b.to + 1)) return false;
+        if (mathSrc.some(b => node.from >= b.from && node.to <= b.to + 1)) return false;
         const name = node.name;
         const ln = state.doc.lineAt(node.from).number;
 

@@ -78,6 +78,11 @@ function candidateBlocks(state: EditorState): RenderedBlock[] {
   return out;
 }
 
+/** $$ formulas the cursor is in (shown as source): Markdown rules like *…* must not apply inside them. */
+export function editedMath(state: EditorState): RenderedBlock[] {
+  return candidateBlocks(state).filter(b => b.kind === 'math' && touchesSel(state, b.from, b.to));
+}
+
 /** Ranges (whole lines) that are shown rendered right now: every candidate the cursor is not in. */
 export function renderedBlocks(state: EditorState): RenderedBlock[] {
   return candidateBlocks(state).filter(b => !touchesSel(state, b.from, b.to));
