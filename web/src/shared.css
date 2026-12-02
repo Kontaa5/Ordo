@@ -101,6 +101,17 @@ body.export-page { overflow: hidden; background: white; margin: 0; }
 .export-title { margin-top: 0 !important; }
 .katex { font-size: 1.08em; }
 
+/* formulas in a clear sans-serif like the text instead of the LaTeX book font (big ∑ ∫ and brackets keep KaTeX's own fonts) */
+.math .katex, .ordo-math-info .katex, .ordo-math-preview .katex, .ordo-math-grid .katex,
+.math .katex :is(.mathnormal, .mathit, .mathrm, .mainrm, .textrm, .mathbf, .boldsymbol) {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", KaTeX_Main, sans-serif;
+}
+.math .katex { font-size: 1em; }
+
+/* "$$ %left" / "$$ %right" in the first line */
+.math-block.math-left, .print-body .math-block.math-left, .math-left .katex-display, .math-left .katex-display > .katex { text-align: left; }
+.math-block.math-right, .print-body .math-block.math-right, .math-right .katex-display, .math-right .katex-display > .katex { text-align: right; }
+
 /* images on one line: side by side (reading view + PDF export) */
 p.ordo-image-row { display: flex; gap: 8px; align-items: flex-start; }
 p.ordo-image-row > * { flex: 1 1 0; min-width: 0; }

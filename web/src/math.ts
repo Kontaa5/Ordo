@@ -6,21 +6,34 @@ import type { StateInline, StateBlock } from 'markdown-it';
 
 function esc(s: string) { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); }
 
-/** Several lines with \\ but no environment: KaTeX stacks them without spacing, so tall parts (fractions)
- *  overlap. As "gathered" every line gets its full height (+ a bit of air) and stays centred (like Obsidian). */
-export function texForDisplay(tex: string): string {
-  if (!/\\\\/.test(tex) || /\\begin\s*\{/.test(tex)) return tex;
-  const body = tex.replace(/(?:\s*\\\\\s*)+$/, '');   // a trailing \\ would add an empty line
-  const spaced = body.replace(/\\\\(?!\s*\[)/g, '\\\\[0.8em]');   // a bit of air between the lines (unless one is given)
-  return '\\begin{gathered}' + spaced + '\n\\end{gathered}';   // \n: a % comment in the last line must not hide the end
+/** Opening line of a $$ block: "$$", or "$$ %left" / "$$ %right" (a TeX comment, so Obsidian ignores it).
+ *  Returns the alignment ('' = centred) or null when the line opens no formula. */
+export function mathOpenAlign(line: string): '' | 'left' | 'right' | null {
+  const m = /^\s*\$\$\s*(?:%\s*([a-zA-Z]+)\s*)?$/.exec(line);
+  if (!m) return null;
+  const a = (m[1] ?? '').toLowerCase();
+  return a === 'left' || a === 'links' ? 'left' : a === 'right' || a === 'rechts' ? 'right' : '';
 }
 
-export function renderMath(tex: string, display: boolean): string {
+/** Several lines with \\ but no environment: KaTeX stacks them without spacing, so tall parts (fractions)
+ *  overlap. As "gathered" (centred) or "aligned" (left/right) every line gets its full height plus a bit of air. */
+export function texForDisplay(tex: string, align = ''): string {
+  if (!/\\\\/.test(tex) || /\\begin\s*\{/.test(tex)) return tex;
+  const body = tex.replace(/(?:\s*\\\\\s*)+$/, '');   // a trailing \\ would add an empty line
+  const parts = body.split(/(\\\\(?:\s*\[[^\]]*\])?)/);   // rows and the \\ between them
+  const out = parts.map((p, i) => i % 2
+    ? (p.includes('[') ? p : '\\\\[0.8em]')                      // a given spacing stays
+    : align === 'left' ? '&' + p : align === 'right' ? p + '&' : p);
+  const env = align === 'left' || align === 'right' ? 'aligned' : 'gathered';
+  return `\\begin{${env}}` + out.join('') + `\n\\end{${env}}`;   // \n: a % comment in the last line must not hide the end
+}
+
+export function renderMath(tex: string, display: boolean, align = ''): string {
   let html: string;
-  try { html = katex.renderToString(display ? texForDisplay(tex) : tex, { displayMode: display, throwOnError: false, output: 'html', strict: 'ignore' }); }
+  try { html = katex.renderToString(display ? texForDisplay(tex, align) : tex, { displayMode: display, throwOnError: false, output: 'html', strict: 'ignore' }); }
   catch { html = `<code>${esc(tex)}</code>`; }
   return display
-    ? `<div class="math math-block" data-tex="${esc(tex)}" data-display="1">${html}</div>`
+    ? `<div class="math math-block${align === 'left' || align === 'right' ? ' math-' + align : ''}" data-tex="${esc(tex)}" data-display="1">${html}</div>`
     : `<span class="math math-inline" data-tex="${esc(tex)}">${html}</span>`;
 }
 
@@ -51,6 +64,8 @@ function blockMath(state: StateBlock, startLine: number, endLine: number, silent
   let max = state.eMarks[startLine];
   if (state.src.slice(pos, pos + 2) !== '$$') return false;
   let first = state.src.slice(pos + 2, max);
+  const align = mathOpenAlign(state.src.slice(pos, max)) ?? '';   // "$$ %left"
+  if (align) first = '';
   let tex = '';
   let line = startLine;
   if (first.trim().endsWith('$$') && first.trim().length > 2) {
@@ -70,7 +85,7 @@ function blockMath(state: StateBlock, startLine: number, endLine: number, silent
   }
   if (silent) return true;
   const tok = state.push('html_block', '', 0);
-  tok.content = renderMath(tex.trim(), true).replace('<div ', `<div data-line="${startLine}" `) + '\n';
+  tok.content = renderMath(tex.trim(), true, align).replace('<div ', `<div data-line="${startLine}" `) + '\n';
   tok.map = [startLine, line + 1];
   state.line = line + 1;
   return true;

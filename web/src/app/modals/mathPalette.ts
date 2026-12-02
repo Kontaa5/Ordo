@@ -8,6 +8,7 @@ import { Modal } from '../ui/modal';
 import { h } from '../dom';
 
 import { t } from '../i18n';
+import { mathOpenAlign } from '../../math';
 interface Item { name: string; tex: string; snippet?: string }
 
 export const MATH: { title: string; items: Item[] }[] = [
@@ -101,7 +102,7 @@ export function inMath(view: EditorView | { state: EditorView['state'] }, pos: n
   if (dollars % 2 === 1) return true;
   // inside a multi-line $$ block?
   let open = false;
-  for (let i = 1; i < line.number; i++) if (state.doc.line(i).text.trim() === '$$') open = !open;
+  for (let i = 1; i < line.number; i++) if (mathOpenAlign(state.doc.line(i).text) != null) open = !open;   // "$$" or "$$ %left"
   return open;
 }
 

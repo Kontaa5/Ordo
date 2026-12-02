@@ -6,14 +6,14 @@ import type { SyntaxNode } from '@lezer/common';
 import { EditorState, Range, StateField } from '@codemirror/state';
 import { Decoration, DecorationSet, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { render, toggleCallout } from '../../markdown';
-import { renderMath } from '../../math';
+import { renderMath, mathOpenAlign } from '../../math';
 import { editorHost } from './host';
 import { inCode } from './livePreview';
 import { ICONS } from '../icons';
 
 import { t } from '../i18n';
 import { COL_START, COL_END } from '../../columns';
-export interface RenderedBlock { from: number; to: number; kind: 'properties' | 'callout' | 'table' | 'math' | 'plot'; text: string }
+export interface RenderedBlock { from: number; to: number; kind: 'properties' | 'callout' | 'table' | 'math' | 'plot'; text: string; align?: string }
 
 function touchesSel(state: EditorState, from: number, to: number) {
   for (const r of state.selection.ranges) if (r.from <= to && r.to >= from) return true;
@@ -57,12 +57,13 @@ function candidateBlocks(state: EditorState): RenderedBlock[] {
   // $$ … $$ display math
   for (let i = 1; i <= doc.lines; i++) {
     const line = doc.line(i);
-    if (line.text.trim() !== '$$') continue;
+    const align = mathOpenAlign(line.text);   // "$$" or "$$ %left" / "$$ %right"
+    if (align == null) continue;
     let j = i + 1;
     while (j <= doc.lines && !doc.line(j).text.trim().endsWith('$$')) j++;
     if (j > doc.lines) break;
     const end = doc.line(j);
-    out.push({ from: line.from, to: end.to, kind: 'math', text: doc.sliceString(line.to + 1, end.to).replace(/\$\$\s*$/, '').trim() });
+    out.push({ from: line.from, to: end.to, kind: 'math', text: doc.sliceString(line.to + 1, end.to).replace(/\$\$\s*$/, '').trim(), align });
     i = j;
   }
   // %%columns%% … %%/columns%%: one rendered block; whatever was found inside it is part of it
@@ -93,7 +94,7 @@ export function renderedBlocks(state: EditorState): RenderedBlock[] {
 
 class BlockWidget extends WidgetType {
   constructor(readonly block: RenderedBlock) { super(); }
-  eq(o: BlockWidget) { return o.block.kind === this.block.kind && o.block.text === this.block.text; }
+  eq(o: BlockWidget) { return o.block.kind === this.block.kind && o.block.text === this.block.text && o.block.align === this.block.align; }
   get estimatedHeight() { return 80; }
 
   toDOM(view: EditorView) {
@@ -106,7 +107,8 @@ class BlockWidget extends WidgetType {
       el.innerHTML = propertiesHTML(b.text);
     } else if (b.kind === 'math') {
       el.classList.add('math', 'math-block');
-      el.innerHTML = renderMath(b.text, true);
+      el.innerHTML = renderMath(b.text, true, b.align);
+      if (b.align) el.classList.add('math-' + b.align);
     } else {
       el.classList.add('markdown-rendered');
       el.innerHTML = render(b.text, { path: host?.path() ?? '', showProperties: false });
@@ -167,13 +169,13 @@ export function propertiesHTML(yaml: string): string {
 
 /** While the cursor is in a formula, the finished formula is shown right below it and updates with every key (like Obsidian). */
 class MathPreviewWidget extends WidgetType {
-  constructor(readonly tex: string, readonly display: boolean) { super(); }
-  eq(o: MathPreviewWidget) { return o.tex === this.tex && o.display === this.display; }
+  constructor(readonly tex: string, readonly display: boolean, readonly align = '') { super(); }
+  eq(o: MathPreviewWidget) { return o.tex === this.tex && o.display === this.display && o.align === this.align; }
   toDOM() {
     const el = document.createElement('div');
     el.className = 'ordo-math-live';
     el.setAttribute('aria-hidden', 'true');
-    el.innerHTML = renderMath(this.tex, this.display);   // KaTeX output: the TeX is escaped, errors show as red text
+    el.innerHTML = renderMath(this.tex, this.display, this.align);   // KaTeX output: the TeX is escaped, errors show as red text
     return el;
   }
   ignoreEvent() { return true; }
@@ -196,10 +198,10 @@ const INLINE_MATH = /\$\$([^$\n]+)\$\$|(?<![\\$])\$(?![\s$])([^$\n]*?[^\s\\$])\$
 
 function mathPreviews(state: EditorState): Range<Decoration>[] {
   const out: Range<Decoration>[] = [];
-  const preview = (tex: string, display: boolean, at: number) =>
-    out.push(Decoration.widget({ widget: new MathPreviewWidget(tex, display), block: true, side: 1 }).range(at));
+  const preview = (tex: string, display: boolean, at: number, align = '') =>
+    out.push(Decoration.widget({ widget: new MathPreviewWidget(tex, display, align), block: true, side: 1 }).range(at));
   // $$ … $$ over several lines
-  for (const b of candidateBlocks(state)) if (b.kind === 'math' && b.text && touchesSel(state, b.from, b.to)) preview(b.text, true, b.to);
+  for (const b of candidateBlocks(state)) if (b.kind === 'math' && b.text && touchesSel(state, b.from, b.to)) preview(b.text, true, b.to, b.align);
   // ```functionplot being edited: the graph below, updated with every key
   for (const b of candidateBlocks(state)) if (b.kind === 'plot' && touchesSel(state, b.from, b.to))
     out.push(Decoration.widget({ widget: new PlotPreviewWidget(b.text), block: true, side: 1 }).range(b.to));
@@ -226,16 +228,16 @@ export function closeMathBlock(view: EditorView): boolean {
   const sel = state.selection.main;
   if (!sel.empty || state.selection.ranges.length > 1) return false;
   const line = state.doc.lineAt(sel.head);
-  if (sel.head !== line.to || line.text.trim() !== '$$' || inCode(state, line.from)) return false;
+  if (sel.head !== line.to || mathOpenAlign(line.text) == null || inCode(state, line.from)) return false;
   let open = false;   // pairs as in candidateBlocks: a "$$" line opens, the next line ending in "$$" closes
   for (let i = 1; i < line.number; i++) {
     const text = state.doc.line(i).text.trim();
-    if (!open) open = text === '$$';
+    if (!open) open = mathOpenAlign(text) != null;
     else if (text.endsWith('$$')) open = false;
   }
   if (open) return false;   // this "$$" closes a formula
   let below = 0;   // an odd number of "$$" lines further down: one of them closes this formula already
-  for (let i = line.number + 1; i <= state.doc.lines; i++) if (state.doc.line(i).text.trim() === '$$') below++;
+  for (let i = line.number + 1; i <= state.doc.lines; i++) if (mathOpenAlign(state.doc.line(i).text) != null) below++;
   if (below % 2) return false;
   const indent = /^\s*/.exec(line.text)![0];
   view.dispatch({ changes: { from: line.to, insert: `\n${indent}\n${indent}$$` }, selection: { anchor: line.to + 1 + indent.length }, userEvent: 'input', scrollIntoView: true });
