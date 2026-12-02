@@ -107,6 +107,7 @@ body.export-page { overflow: hidden; background: white; margin: 0; }
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", KaTeX_Main, sans-serif;
 }
 .math .katex { font-size: 1em; }
+.katex .ordo-kmain { font-family: KaTeX_Main, serif; font-style: normal; }
 
 /* "$$ %left" / "$$ %right" in the first line */
 .math-block.math-left, .print-body .math-block.math-left, .math-left .katex-display, .math-left .katex-display > .katex { text-align: left; }

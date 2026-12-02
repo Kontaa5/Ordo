@@ -29,9 +29,15 @@ export function texForDisplay(tex: string, align = ''): string {
 }
 
 export function renderMath(tex: string, display: boolean, align = ''): string {
-  let html: string;
-  try { html = katex.renderToString(display ? texForDisplay(tex, align) : tex, { displayMode: display, throwOnError: false, output: 'html', strict: 'ignore' }); }
-  catch { html = `<code>${esc(tex)}</code>`; }
+  let html: string, body = tex;
+  if (display && !align) {   // "%left" / "%right" may also be the first line inside the $$ block
+    const m = /^\s*%\s*(left|links|right|rechts)\s*(?:\n|$)/i.exec(tex);
+    if (m) { align = /^l/i.test(m[1]) ? 'left' : 'right'; body = tex.slice(m[0].length); }
+  }
+  try { html = katex.renderToString(display ? texForDisplay(body, align) : tex, { displayMode: display, throwOnError: false, output: 'html', strict: 'ignore' }); }
+  catch { html = `<code>${esc(body)}</code>`; }
+  // primes (f') and | look broken in the sans-serif formula font: these few glyphs stay in KaTeX's own font
+  html = html.replace(/[\u2032-\u2037\u2223-\u2225]/g, c => `<span class="ordo-kmain">${c}</span>`);
   return display
     ? `<div class="math math-block${align === 'left' || align === 'right' ? ' math-' + align : ''}" data-tex="${esc(tex)}" data-display="1">${html}</div>`
     : `<span class="math math-inline" data-tex="${esc(tex)}">${html}</span>`;
