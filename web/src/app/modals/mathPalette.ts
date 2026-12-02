@@ -105,6 +105,13 @@ export function inMath(view: EditorView | { state: EditorView['state'] }, pos: n
   return open;
 }
 
+/** "%" in a formula starts a LaTeX comment (the rest of the line vanishes) – typed there it becomes "\%" (shows as %). */
+export function mathPercent(view: EditorView, from: number, to: number, text: string): boolean {
+  if (text !== '%' || !inMath(view, from) || view.state.sliceDoc(from - 1, from) === '\\') return false;
+  view.dispatch({ changes: { from, to, insert: '\\%' }, selection: { anchor: from + 2 }, userEvent: 'input.type' });
+  return true;
+}
+
 /** Tab in a formula jumps to the next {…}: \frac{2|}{} → \frac{2}{|}; after the last one out of the formula.
  *  Shift-Tab goes back to the previous {…}. Outside formulas Tab indents as usual. */
 export function mathTab(view: EditorView, dir: 1 | -1): boolean {

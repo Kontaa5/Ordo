@@ -27,7 +27,7 @@ import { blockDrag, unwrapColumnsChange, sideBySideBlocksChange } from '../edito
 import { imagesBelowField, imageDrop, refreshImages, bumpImage, versionedURL, sideBySideChange, stackedChange, findEmbeds } from '../editor/images';
 import { pageBreakField, setPageBreaks } from '../editor/pageBreaks';
 import { codeLanguage, codeHighlightStyle } from '../editor/code';
-import { mathCompletion, mathTab } from '../modals/mathPalette';
+import { mathCompletion, mathTab, mathPercent } from '../modals/mathPalette';
 import { render, COPY_ICON, CHECK_ICON } from '../../markdown';
 import { paginate, applyGeomVars, contentSize, whenImagesLoaded, scaleImages, editorTextWidth } from '../../paginate';
 import { pasteText, inCodeBlock, reindentPaste, fencedCodeAt, selectionToMarkdown, ORDO_MD, plainMarkdown, richHTML, wordSafeCode } from '../../clipboard';
@@ -209,6 +209,7 @@ export class MarkdownView extends View {
       arrows,
       pageBreakField,
       autocompletion({ override: [wikiCompletion, tagCompletion, mathCompletion], icons: false, activateOnTyping: true }),
+      EditorView.inputHandler.of(mathPercent),
       search({ top: true, createPanel: createSearchPanel }),
       // ⌘C, then 1 or 2 right after: the same text again as plain Markdown / formatted text
       Prec.highest(keymap.of([{ key: '1', run: () => this.copyChordKey('markdown') }, { key: '2', run: () => this.copyChordKey('rich') }])),
