@@ -34,7 +34,9 @@ export function renderMath(tex: string, display: boolean, align = ''): string {
     const m = /^\s*%\s*(left|links|right|rechts)\s*(?:\n|$)/i.exec(tex);
     if (m) { align = /^l/i.test(m[1]) ? 'left' : 'right'; body = tex.slice(m[0].length); }
   }
-  try { html = katex.renderToString(display ? texForDisplay(body, align) : tex, { displayMode: display, throwOnError: false, output: 'html', strict: 'ignore' }); }
+  // decimal comma as in Austria: 0,3 without the space LaTeX puts after a comma (only between two digits; the note keeps its text)
+  const decimal = (t: string) => t.replace(/(\d),(?=\d)/g, '$1{,}');
+  try { html = katex.renderToString(display ? texForDisplay(decimal(body), align) : decimal(tex), { displayMode: display, throwOnError: false, output: 'html', strict: 'ignore' }); }
   catch { html = `<code>${esc(body)}</code>`; }
   // primes (f') and | look broken in the sans-serif formula font: these few glyphs stay in KaTeX's own font
   html = html.replace(/[\u2032-\u2037\u2223-\u2225]/g, c => `<span class="ordo-kmain">${c}</span>`);
