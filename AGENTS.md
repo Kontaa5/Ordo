@@ -5,7 +5,7 @@ Bauen, Release und Aufbau stehen auch in [docs/Entwicklung.md](docs/Entwicklung.
 
 ## Projekt in 2 Minuten (für Übergabe / neuen Chat)
 
-- **Was:** Ordo = Obsidian-ähnlicher Markdown-Editor (Repo-Ordner heißt noch `Tidy`, GitHub `Kontaa5/Ordo`, öffentlich). Mac-App, Vault = normaler Ordner mit `.md`-Dateien, kompatibel zu Obsidian (`.obsidian/` Themes + Snippets werden geladen).
+- **Was:** Ordo = Obsidian-ähnlicher Markdown-Editor (Repo-Ordner `~/Desktop/WICHTIG-Coding/markdownEditor`, GitHub `Kontaa5/Ordo`, öffentlich). Mac-App, Vault = normaler Ordner mit `.md`-Dateien, kompatibel zu Obsidian (`.obsidian/` Themes + Snippets werden geladen).
 - **Aufbau:** SwiftUI-Hülle + **ein WKWebView**. Die ganze Oberfläche ist TypeScript in `web/src` (CodeMirror 6), gebaut nach `Ordo/Resources/Web` (wird mitcommittet).
   - Swift `Ordo/Core`: `VaultStore` (Dateien, Scan, Pfad-Schutz `url()`), `FolderRules` (Hashtag → Ordner), `GitSync`, `ImageProcessing`, `ContentGuard` (iCloud-Vertauschungs-Warnung).
   - Swift `Ordo/Web`: `ShellController` = Bridge. Die Web-Seite ruft `request('name', body)` auf → `switch` über `case "…"` in `ShellController.swift`. `SchemeHandler` liefert `ordo://local/app/…` (App) und Vault-Dateien aus.
@@ -126,10 +126,44 @@ git add Casks/ordo.rb project.yml Ordo.xcodeproj Ordo/Resources/Web && git commi
 - Prüfen über HTTPS: `curl -sI https://raw.githubusercontent.com/Kontaa5/Ordo/releases/Ordo-<v>.zip`.
 - Der Tap wird über HTTPS geholt. Falls brew noch die alte Version anbietet: `n`, kurz warten, `brew update` nochmal.
 
+- **Release-Skript nie in eine Pipe hängen** (`tools/release.sh … | tail` in einer `&&`-Kette): Die Pipe verschluckt den Fehler, die Kette läuft weiter. Ausgabe direkt prüfen, Erfolg = letzte Zeile „Fertig: Ordo-<v>.zip …“.
+- Scheitert der Push auf `releases` (Touch ID nicht bestätigt, Meldung „correct access rights“): `set -e` stoppt **vor** der Cask-Änderung, `main` bleibt heil. Die Zip liegt dann in einem `mktemp`-Ordner (`$TMPDIR/tmp.*` mit `Ordo-<v>.zip`) → von dort `git -C <ordner> push -q origin releases`, danach Version + sha256 (`shasum -a 256 build.noindex/dist/Ordo-<v>.zip`) in `Casks/ordo.rb`, committen, pushen. Prüfen: Download-sha über HTTPS == Cask-sha.
+
 ## Commits
 
 - Commit-Messages auf Deutsch: kurze Zeile, was und warum.
 - Nicht mitcommitten: gelöschte Dateien unter `Ordo Demo/` (lokal, absichtlich).
+
+## Offene Arbeit (Stand 2026-12-13) – hier weitermachen
+
+**1. Security-Audit (`/insurance-security`) – läuft, Phase 2 fertig**
+- Ablage (außerhalb des Repos): `~/security-audit-skill/Ordo/run-1/` – `run-metadata.json`, `architecture.md`, `coverage-ledger.json` (21 Einheiten, Validator PASS), `results/*.json` (Ergebnisse aller Prüf-Agenten inkl. Kandidaten + Härtungs-Hinweise), `agents/*/PROMPT.md`.
+- Erledigt: Phase 1 (4 Kartierungs-Agenten), Phase 2 (7 Prüf-Agenten Welle 1 + 1 Agent Welle 2), Abdeckungs-Kritik nach Welle 1.
+- Offen: Abdeckungs-Kritik nach Welle 2 (`agents/c-post2`, wegen Nutzungslimit abgebrochen) und finale Kritik, dann Phase 3 (unabhängige Gegenprüfung, je Gruppe von Kandidaten ein frischer Agent mit Prompt aus `results/*.json`; die Hilfsskripte von damals sind weg (Scratch geleert), neu schreiben), Phase 4 `findings.json` + `validate-findings.cjs`, Phase 5, Phase 6 Bericht. Budget: 26 Agenten, 15 verbraucht.
+- Wichtig: Der Mac kann für `sandbox-exec` kein hartes Speicher-/Plattenlimit erzwingen → das Audit selbst führt keinen Ordo-Code aus, alle Kandidaten sind `needs_validation`. Danach (insurance-security Schritt 4/5) **Fixes bauen und im Test-Vault mit bösem Input beweisen** (normaler Debug-Build-Weg, siehe Testen).
+- **15 Kandidaten, nach Priorität:**
+  1. 🔴 Vault-Datei `.ordo/settings.json` setzt `gitEnabled`/`gitRemote`/`gitDailyUpload` → Ordo committet + pusht beim bloßen Öffnen ohne Rückfrage an einen fremden Remote (`AppModel.startGit`, `GitSync.prepare`/`push`). Mit `file://`- oder `/`-Remote auf ein eingeschmuggeltes Bare-Repo (z. B. `.obsidian/cache/x.git` mit `core.alternateRefsCommand`) = **Befehlsausführung beim Öffnen** (`GitSync.isValidRemote` erlaubt lokale Pfade; `%20` umgeht die Leerzeichen-Prüfung). Fix-Idee: Remote/Git-Einschalten nur aus App-eigenen Einstellungen pro Vault (UserDefaults) bzw. nach nativer Bestätigung; lokale Remotes aus Vault-Daten ablehnen; Push/Fetch mit `-c protocol.file.allow=never` bzw. `GIT_ALLOW_PROTOCOL=https:ssh`, wenn nicht vom Nutzer eingetragen.
+  2. 🟠 `ordo://local/vault/%252F.obsidian/...` umgeht die Sperre für versteckte Ordner (`SchemeHandler`: doppelt dekodiert, Prüfung vor dem Zusammenfügen). Zusammen mit „Als formatierten Text kopieren“ landen versteckte Dateien unsichtbar in der Zwischenablage.
+  3. 🟠 `.ordo/settings.json` als Symlink nach außen wird gelesen und bei kaputtem JSON als `.ordo/settings.broken.json` in den Vault kopiert (`loadSettingsAndState`, `trashRecords`, `ObsidianImport` ohne `isInside`).
+  4. 🟠 `endDemo{keep:true}` löscht über symlinked `.ordo` endgültig außerhalb des Vaults (`AppModel.endDemo`, `removeItem` ohne `ownFolder`).
+  5. 🟠 Notiz-HTML `<img class="ordo-img" data-path="...">` → Bildeditor überschreibt eine andere Vault-Datei (`views/markdown.ts` vertraut `dataset.path`).
+  6. 🟠 „Als formatierten Text kopieren“ bettet beliebige Vault-Dateien (z. B. private Notiz per `![x|1](Tagebuch.md)`) als `data:`-URL in die Zwischenablage (`clipboard.ts richHTML`).
+  7. 🟡 Pastejacking: Kopier-Knopf im Lesemodus kopiert versteckten Text (`textContent`), `data-tex` wird beim Kopieren ungeprüft eingesetzt (`selectionToMarkdown`).
+  8. 🟡 Notiz-HTML kann die ganze App überdecken (App-Klassen wie `.modal-container`, `position:var()`, `popover`) – Position-Hook in `sanitize()` greift nur bei Inline-`position`.
+  9. 🟡 CSS aus Themes/Snippets kann Dateinamen/Titel per `img-src https:` an fremde Server schicken (Obsidian-Parität).
+  10. 🟢 Verfügbarkeit: FIFO als `.md` hängt den Scan; `mdLinkRegex` quadratisch bei langer `[`-Zeile; functionplot ohne Funktions-Limit (kubisch); `%%columns%%` quadratisch.
+- Härtungs-Hinweise (keine Funde): zwei Lockfiles (`package-lock.json` committet, `pnpm-lock.yaml` nicht) → pnpm-Lock committen, npm-Lock löschen (vorher fragen); Cask entfernt Quarantäne + keine Notarisierung; `fetchText` ohne Größenlimit/Status-Prüfung; `PDFExporter` ohne `decidePolicyFor`; Link auf `ordo://local/app/export.html` ersetzt die Oberfläche; `coordinatedWrite` folgt Symlink am Blatt; `trashDays` aus Vault-Daten; `window.ordo.debug` auch im Release.
+- Eigene Prüfliste/Recht (schon geprüft): keine Secrets in Code/Historie ✅, `~/Library` 700 ✅, keine offenen Ports/URL-Schemes ✅, Hardened Runtime im Release ✅, keine Entitlements/Sandbox ⚠️ (bewusst), README hat Datenschutz/Lizenz/Impressum ✅. ⚠️ Obsidian-Markenhinweis fehlt im README („Obsidian ist eine Marke von Dynalist Inc., keine Verbindung“). ⚠️ Alle 120 Commits tragen die private GMX-Adresse als Autor (öffentliches Repo) → künftig GitHub-noreply-Adresse vorschlagen (fragen, Historie nicht umschreiben).
+
+**2. Mermaid als Plugin – von Gabriel freigegeben („ja mach mermaid als plugin danach“), nach dem Audit**
+- Schalter in den Einstellungen „Mermaid-Diagramme“, Standard **aus**; aus = nichts wird geladen.
+- `pnpm add mermaid` ist freigegeben. Als eigene Datei bündeln und nur laden, wenn eingeschaltet und eine Notiz ```` ```mermaid ```` enthält (Start bleibt schnell).
+- Schlicht/neutral gestalten (grau, passend zu den Funktionsgraphen), keine zusätzlichen Knöpfe; Klick bearbeitet den Code. Editor-Block + Live-Vorschau wie `plot`, Lesemodus, PDF (vor `paginate()` auf das Zeichnen warten).
+- Security: `securityLevel: 'strict'`, keine HTML-Labels; zuerst prüfen, ob Mermaid ohne `unsafe-eval` mit der CSP läuft – sonst stoppen und fragen.
+- Gabriel will damit SEW-Sequenz-/Klassendiagramme (wie in VS Code) zeichnen.
+
+**3. Noch offen von Gabriel**
+- „Komisches Verhalten beim Klick auf Bilder“ – Details fehlen noch (nachfragen).
 
 ## Verlauf (zuletzt)
 
