@@ -132,6 +132,11 @@ div.callout[data-callout="blank"] > .callout-title { display: none; }
 div.callout[data-callout="blank"] > .callout-content { padding: 0; }
 div.callout[data-callout="blank"] > .callout-content > :first-child { margin-top: 0; }
 
+/* ```mermaid (if switched on): the drawing, centred, never wider than the text */
+.ordo-mermaid-svg { margin: 0.8em 0; text-align: center; break-inside: avoid; }
+.ordo-mermaid-svg svg { max-width: 100%; height: auto; }
+.ordo-mermaid-error { margin: -0.4em 0 0.8em; font-size: 0.85em; color: var(--text-error, #c0392b); }
+
 /* ```functionplot: a quiet, minimal graph (same look in the editor, reading view and PDF) */
 .ordo-plot { margin: 0.8em auto; max-width: 560px; }
 .ordo-plot svg { display: block; width: 100%; height: auto; overflow: hidden; }

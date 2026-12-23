@@ -216,7 +216,10 @@ md.renderer.rules.fence = (tokens: Token[], idx) => {
   if (lang === 'functionplot') return renderPlot(t.content).replace('<div class="ordo-plot">', `<div class="ordo-plot" data-line="${t.map?.[0] ?? 0}">`) + '\n';
   const code = lang ? highlightToHTML(t.content.replace(/\n$/, ''), lang) : esc(t.content.replace(/\n$/, ''));
   const cls = lang ? ` class="language-${esc(lang)}"` : '';
-  return `<pre${cls} data-line="${t.map?.[0] ?? 0}"><code${cls}>${code}</code><button class="copy-code-button" aria-label="Kopieren" title="Kopieren">${COPY_ICON}</button></pre>\n`;
+  const pre = `<pre${cls} data-line="${t.map?.[0] ?? 0}"><code${cls}>${code}</code><button class="copy-code-button" aria-label="Kopieren" title="Kopieren">${COPY_ICON}</button></pre>`;
+  // ```mermaid: the code block stays as it is, diagrams.ts draws it (if switched on)
+  if (lang === 'mermaid') return `<div class="ordo-mermaid" data-line="${t.map?.[0] ?? 0}">${pre}</div>\n`;
+  return pre + '\n';
 };
 
 // links: internal markdown links and external links

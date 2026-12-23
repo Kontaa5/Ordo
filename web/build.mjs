@@ -10,7 +10,7 @@ cpSync(katex + 'katex.min.css', out + 'katex.min.css');
 cpSync(katex + 'fonts', out + 'fonts', { recursive: true, filter: f => !/\.(ttf|woff)$/.test(f) });
 
 const result = await esbuild.build({
-  entryPoints: { app: 'src/app/app.ts', export: 'src/export.ts' },
+  entryPoints: { app: 'src/app/app.ts', export: 'src/export.ts', mermaid: 'src/mermaid.ts' },
   bundle: true,
   format: 'iife',
   target: ['safari16'],
@@ -22,10 +22,15 @@ const result = await esbuild.build({
 });
 
 // licence texts of every package that ends up in the bundle (MIT/ISC/Apache ask for it)
-const pkgs = new Set(Object.keys(result.metafile.inputs).map(f => /.*node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(f)?.[1]).filter(Boolean));
-pkgs.add('katex');   // its CSS and fonts are copied as files
-const notice = [...pkgs].sort().map(name => {
-  const dir = `node_modules/${name}/`;
+// (pnpm keeps nested packages under node_modules/.pnpm/…/node_modules/<name>: the folder comes from the input path)
+const pkgs = new Map();
+for (const f of Object.keys(result.metafile.inputs)) {
+  const m = /^(.*node_modules\/((?:@[^/]+\/)?[^/]+))\//.exec(f);
+  if (m && !pkgs.has(m[2])) pkgs.set(m[2], m[1] + '/');
+}
+pkgs.set('katex', 'node_modules/katex/');   // its CSS and fonts are copied as files
+const notice = [...pkgs.keys()].sort().map(name => {
+  const dir = pkgs.get(name);
   const pkg = JSON.parse(readFileSync(dir + 'package.json', 'utf8'));
   const file = readdirSync(dir).find(f => /^(licen[cs]e|copying)(\.|$)/i.test(f));
   const text = file ? readFileSync(dir + file, 'utf8').trim() : `License: ${pkg.license}`;

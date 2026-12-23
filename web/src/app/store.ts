@@ -28,7 +28,7 @@ export interface VaultSettings {
   autoSort: boolean; sortBaseFolder: string; tagRules: Record<string, TagRule>; allTagsAreFolders: boolean; tagSpellings?: Record<string, string>;
   trashDays?: number;
   gitEnabled?: boolean; gitRemote?: string; gitDailyUpload?: boolean;
-  newNoteFolder: string; defaultMode: 'edit' | 'read'; editorFontSize: number; readableLineWidth: boolean;
+  newNoteFolder: string; defaultMode: 'edit' | 'read'; editorFontSize: number; readableLineWidth: boolean; mermaid?: boolean;
   page: PageSettings; exportPresets: ExportPreset[];
 }
 

@@ -5,10 +5,11 @@
 import './shared.css';
 import { setIndex, VaultIndex, PageGeom } from './vault';
 import { render } from './markdown';
+import { useDiagrams, renderDiagrams } from './diagrams';
 import { paginate, applyGeomVars, contentSize, whenImagesLoaded, scaleImages, Slice } from './paginate';
 
 interface ExportNote { path: string; title: string; text: string }
-interface ExportOptions { geom: PageGeom; toc: boolean; titles: boolean; tocTitle: string; imageRef?: number }
+interface ExportOptions { geom: PageGeom; toc: boolean; titles: boolean; tocTitle: string; imageRef?: number; mermaid?: boolean }
 
 const viewport = document.getElementById('viewport')!;
 const tocEl = document.getElementById('toc')!;
@@ -36,6 +37,8 @@ const api = {
       return `<section class="note-start" data-note="${i}">${title}${render(n.text, { path: n.path, showProperties: false })}</section>`;
     }).join('');
     await whenImagesLoaded(contentEl);
+    useDiagrams(() => !!p.options.mermaid);
+    await renderDiagrams(contentEl);   // before paginating: the drawings have their real height
     scaleImages(contentEl, w, p.options.imageRef ?? 0);
 
     const showToc = p.options.toc && p.notes.length > 1;

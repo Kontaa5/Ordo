@@ -117,7 +117,7 @@ export const EN: Record<string, string> = {
   'Standardansicht für neue Tabs': 'Default view for new tabs', 'Neue Notizen öffnen sich immer im Bearbeiten-Modus.': 'New notes always open in editing view.',
   'Bearbeiten (Live-Vorschau)': 'Editing (live preview)', 'Lesen': 'Reading', 'Lesbare Zeilenlänge': 'Readable line length',
   'Begrenzt die Zeilenbreite für bessere Lesbarkeit.': 'Limits the line width for easier reading.', 'Rechtschreibprüfung': 'Spellcheck',
-  'Wirkt für neu geöffnete Notizen.': 'Applies to newly opened notes.', 'Seitenumbrüche anzeigen': 'Show page breaks',
+  'Wirkt für neu geöffnete Notizen.': 'Applies to newly opened notes.', 'Seitenumbrüche anzeigen': 'Show page breaks', 'Mermaid-Diagramme': 'Mermaid diagrams', 'Zeichnet ```mermaid-Blöcke als Diagramm (Ablauf-, Sequenz-, Klassendiagramme …), auch im PDF. Aus: Es wird nichts geladen, der Code bleibt sichtbar.': 'Draws ```mermaid blocks as diagrams (flowcharts, sequence, class diagrams …), also in the PDF. Off: nothing is loaded, the code stays visible.',
   'Zeigt, wo beim PDF-Export eine neue Seite beginnt. Die Linie lässt sich nach oben ziehen; %%pagebreak%% erzwingt einen Umbruch (in Obsidian unsichtbar).': 'Shows where a new page starts when exporting to PDF. Drag the line up; %%pagebreak%% forces a break (invisible in Obsidian).',
   'Speicherort für neue Notizen': 'Location for new notes', 'Wird eine Notiz mit Hashtags versehen, wandert sie automatisch in ihren Ordner.': 'Once a note gets hashtags it moves to its folder automatically.',
   'Bilder & Anhänge': 'Images & attachments', 'Ablage für Anhänge': 'Attachment location', 'Wohin eingefügte Fotos und Dateien gespeichert werden.': 'Where pasted photos and files are saved.',

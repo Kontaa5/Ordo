@@ -51,6 +51,7 @@ final class PDFExporter: NSObject, WKNavigationDelegate {
                 "toc": options.tableOfContents,
                 "titles": options.titleHeadings,
                 "imageRef": options.imageRefWidth,
+                "mermaid": vault.settings.mermaid,
                 "tocTitle": "Inhalt",
             ] as [String: Any],
         ]

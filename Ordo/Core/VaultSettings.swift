@@ -62,6 +62,8 @@ struct VaultSettings: Codable, Equatable, Sendable {
     var defaultMode: EditorMode = .edit
     var editorFontSize: Double = 16
     var readableLineWidth: Bool = true
+    /// Draw ```mermaid blocks (the drawing code is only loaded when this is on).
+    var mermaid: Bool = false
 
     var page: PageSettings = .init()
     var exportPresets: [ExportPreset] = []
@@ -97,6 +99,7 @@ struct VaultSettings: Codable, Equatable, Sendable {
         defaultMode = (try? c.decode(EditorMode.self, forKey: .defaultMode)) ?? d.defaultMode
         editorFontSize = (try? c.decode(Double.self, forKey: .editorFontSize)) ?? d.editorFontSize
         readableLineWidth = (try? c.decode(Bool.self, forKey: .readableLineWidth)) ?? d.readableLineWidth
+        mermaid = (try? c.decode(Bool.self, forKey: .mermaid)) ?? d.mermaid
         page = (try? c.decode(PageSettings.self, forKey: .page)) ?? d.page
     }
 }

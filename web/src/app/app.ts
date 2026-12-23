@@ -36,6 +36,9 @@ import { isModalOpen, confirmDialog } from './ui/modal';
 import { post } from '../bridge';
 
 import { t, lang } from './i18n';
+import { useDiagrams } from '../diagrams';
+
+useDiagrams(() => !!vault.settings?.mermaid);
 interface Boot { platform: 'mac' | 'ios'; isPhone: boolean; vault: { name: string; path: string; importedFromObsidian?: boolean; isObsidianVault?: boolean; isDemo?: boolean } | null; recent: { name: string; path: string }[]; obsidianVaults: { name: string; path: string }[]; version: string }
 
 let boot: Boot;

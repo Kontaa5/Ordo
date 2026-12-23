@@ -1,6 +1,7 @@
 // Einstellungen → Versionen: every backed-up version of a note (from Git-Sync), with a preview,
 // and one click to put it back. What the note holds now is backed up first, so nothing gets lost.
 
+import { renderDiagrams, isDark } from '../../diagrams';
 import { h, icon, dirname } from '../dom';
 import { request, emit } from '../host';
 import { render } from '../../markdown';
@@ -68,6 +69,7 @@ async function showNote(box: HTMLElement, path: string, exists: boolean, query =
     const text = await request<string>('versionText', { commit: v.commit, path: v.path }).catch(() => '');
     if (chosen !== v) return;                 // another version was clicked meanwhile
     preview.innerHTML = render(text, { path: v.path });   // render() runs DOMPurify (sanitize)
+    renderDiagrams(preview, isDark());
     preview.scrollTop = 0;
     restore.disabled = false;
   };

@@ -3,7 +3,7 @@
 
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
-import { EditorState, Range, StateField } from '@codemirror/state';
+import { EditorState, Range, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, DecorationSet, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { render, toggleCallout } from '../../markdown';
 import { renderMath, mathOpenAlign } from '../../math';
@@ -13,7 +13,11 @@ import { ICONS } from '../icons';
 
 import { t } from '../i18n';
 import { COL_START, COL_END } from '../../columns';
-export interface RenderedBlock { from: number; to: number; kind: 'properties' | 'callout' | 'table' | 'math' | 'plot'; text: string; align?: string }
+import { diagramsOn, renderDiagrams, isDark } from '../../diagrams';
+
+/** Draw the blocks again (Mermaid switched on / off). */
+export const refreshBlocks = StateEffect.define<null>();
+export interface RenderedBlock { from: number; to: number; kind: 'properties' | 'callout' | 'table' | 'math' | 'plot' | 'diagram'; text: string; align?: string }
 
 function touchesSel(state: EditorState, from: number, to: number) {
   for (const r of state.selection.ranges) if (r.from <= to && r.to >= from) return true;
@@ -21,10 +25,10 @@ function touchesSel(state: EditorState, from: number, to: number) {
 }
 
 /** All blocks that can be shown rendered, regardless of the cursor. Cached per document + parse tree. */
-let cache: { doc: unknown; tree: unknown; blocks: RenderedBlock[] } | null = null;
+let cache: { doc: unknown; tree: unknown; diagrams: boolean; blocks: RenderedBlock[] } | null = null;
 function candidateBlocks(state: EditorState): RenderedBlock[] {
-  const doc = state.doc, tree = syntaxTree(state);
-  if (cache && cache.doc === doc && cache.tree === tree) return cache.blocks;
+  const doc = state.doc, tree = syntaxTree(state), diagrams = diagramsOn();
+  if (cache && cache.doc === doc && cache.tree === tree && cache.diagrams === diagrams) return cache.blocks;
   const out: RenderedBlock[] = [];
   // frontmatter
   if (doc.lines > 1 && doc.line(1).text.trim() === '---') {
@@ -48,6 +52,9 @@ function candidateBlocks(state: EditorState): RenderedBlock[] {
       } else if (n.name === 'FencedCode' && /^functionplot\b/.test(doc.sliceString(n.getChild('CodeInfo')?.from ?? n.from, n.getChild('CodeInfo')?.to ?? n.from))) {
         const first = doc.lineAt(n.from), last = doc.lineAt(n.to);
         if (last.number > first.number) out.push({ from: first.from, to: last.to, kind: 'plot', text: doc.sliceString(first.from, last.to) });
+      } else if (diagrams && n.name === 'FencedCode' && /^mermaid\b/.test(doc.sliceString(n.getChild('CodeInfo')?.from ?? n.from, n.getChild('CodeInfo')?.to ?? n.from))) {
+        const first = doc.lineAt(n.from), last = doc.lineAt(n.to);
+        if (last.number > first.number) out.push({ from: first.from, to: last.to, kind: 'diagram', text: doc.sliceString(first.from, last.to) });
       } else if (n.name === 'BulletList' || n.name === 'OrderedList' || n.name === 'ListItem') {
         scan(n);
       }
@@ -78,7 +85,7 @@ function candidateBlocks(state: EditorState): RenderedBlock[] {
     i = j;
   }
   out.sort((a, b) => a.from - b.from);
-  cache = { doc, tree, blocks: out };
+  cache = { doc, tree, diagrams, blocks: out };
   return out;
 }
 
@@ -113,6 +120,7 @@ class BlockWidget extends WidgetType {
       el.classList.add('markdown-rendered');
       el.innerHTML = render(b.text, { path: host?.path() ?? '', showProperties: false });
       if (b.kind === 'table') el.classList.add('cm-table-widget');
+      if (b.kind === 'diagram') renderDiagrams(el, isDark()).then(() => view.requestMeasure());
     }
     const edit = document.createElement('div');
     edit.className = 'edit-block-button';
@@ -184,12 +192,26 @@ class MathPreviewWidget extends WidgetType {
 class PlotPreviewWidget extends WidgetType {
   constructor(readonly text: string) { super(); }
   eq(o: PlotPreviewWidget) { return o.text === this.text; }
-  toDOM() {
+  toDOM(view: EditorView) {
     const el = document.createElement('div');
     el.className = 'ordo-plot-live markdown-rendered';
     el.setAttribute('aria-hidden', 'true');
-    el.innerHTML = render(this.text, { path: '', showProperties: false });   // sanitized; the plot escapes its own text
+    this.fill(el, view);
     return el;
+  }
+  // Mermaid: the old drawing stays until the new one is ready (no flicker while typing)
+  updateDOM(el: HTMLElement, view: EditorView) { this.fill(el, view); return true; }
+  private fill(el: HTMLElement, view: EditorView) {
+    const html = render(this.text, { path: '', showProperties: false });   // sanitized; the plot escapes its own text
+    if (!html.includes('ordo-mermaid')) { el.innerHTML = html; return; }
+    const next = document.createElement('div');
+    next.innerHTML = html;
+    el.dataset.text = this.text;
+    renderDiagrams(next, isDark()).then(() => {
+      if (el.dataset.text !== this.text) return;   // typed on meanwhile
+      el.replaceChildren(...next.childNodes);
+      view.requestMeasure();
+    });
   }
   ignoreEvent() { return true; }
 }
@@ -203,7 +225,7 @@ function mathPreviews(state: EditorState): Range<Decoration>[] {
   // $$ … $$ over several lines
   for (const b of candidateBlocks(state)) if (b.kind === 'math' && b.text && touchesSel(state, b.from, b.to)) preview(b.text, true, b.to, b.align);
   // ```functionplot being edited: the graph below, updated with every key
-  for (const b of candidateBlocks(state)) if (b.kind === 'plot' && touchesSel(state, b.from, b.to))
+  for (const b of candidateBlocks(state)) if ((b.kind === 'plot' || b.kind === 'diagram') && touchesSel(state, b.from, b.to))
     out.push(Decoration.widget({ widget: new PlotPreviewWidget(b.text), block: true, side: 1 }).range(b.to));
   // $…$ and $$…$$ inside a line: below that line
   const seen = new Set<number>();
@@ -281,7 +303,7 @@ function build(state: EditorState): DecorationSet {
 export const renderedBlocksField = StateField.define<DecorationSet>({
   create: build,
   update(deco, tr) {
-    if (tr.docChanged || tr.selection) return build(tr.state);
+    if (tr.docChanged || tr.selection || tr.effects.some(e => e.is(refreshBlocks))) return build(tr.state);
     return deco;
   },
   provide: f => EditorView.decorations.from(f),
@@ -327,6 +349,7 @@ export class NoteEmbedWidget extends WidgetType {
     host?.readNote(this.target).then(res => {
       if (!res) { el.classList.add('is-unresolved'); content.textContent = t('Notiz nicht gefunden'); return; }
       content.innerHTML = render(res.text, { path: res.path, showProperties: false });
+      renderDiagrams(content, isDark()).then(() => view.requestMeasure());
     });
     return el;
   }

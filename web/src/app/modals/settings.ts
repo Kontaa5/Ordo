@@ -183,6 +183,8 @@ export class SettingsModal extends Modal {
       setting(t('Lesbare Zeilenlänge'), t('Begrenzt die Zeilenbreite für bessere Lesbarkeit.'), this.toggle(s.readableLineWidth, v => this.save({ readableLineWidth: v }))),
       setting(t('Seitenumbrüche anzeigen'), t('Zeigt, wo beim PDF-Export eine neue Seite beginnt. Die Linie lässt sich nach oben ziehen; %%pagebreak%% erzwingt einen Umbruch (in Obsidian unsichtbar).'),
         this.toggle(appState.showPageBreaks, v => { appState.showPageBreaks = v; })),
+      setting(t('Mermaid-Diagramme'), t('Zeichnet ```mermaid-Blöcke als Diagramm (Ablauf-, Sequenz-, Klassendiagramme …), auch im PDF. Aus: Es wird nichts geladen, der Code bleibt sichtbar.'),
+        this.toggle(!!s.mermaid, v => this.save({ mermaid: v }))),
     );
   }
 

@@ -19,7 +19,8 @@ import { hotkeyLabel, executeCommand } from '../commands';
 import { editorHost, EditorHost } from '../editor/host';
 import { livePreview } from '../editor/livePreview';
 import { selectionMark } from '../editor/selectionMark';
-import { renderedBlocksField, clickBelowLastBlock, closeMathBlock, closeCodeFence } from '../editor/blocks';
+import { renderedBlocksField, clickBelowLastBlock, closeMathBlock, closeCodeFence, refreshBlocks } from '../editor/blocks';
+import { renderDiagrams, isDark } from '../../diagrams';
 import { arrows } from '../editor/arrows';
 import { tagCase } from '../editor/tagCase';
 import { wrapOnType } from '../editor/wrap';
@@ -105,7 +106,11 @@ export class MarkdownView extends View {
       on('external-change', ({ path, text }: { path: string; text: string }) => { if (path === this.path) this.externalChange(text); }),
       on('same-note-edit', (d: { from: MarkdownView; path: string; before: Text; changes: ChangeSet }) => { if (d.from !== this && d.path === this.path) this.mirrorEdit(d.before, d.changes); }),
       on('deleted', (path: string) => { if (path === this.path) this.leaf.ws.closeLeaf(this.leaf); }),
-      on('settings-changed', () => { this.applyReadable(); this.schedulePages(); }),
+      on('settings-changed', () => {
+        this.applyReadable(); this.schedulePages();
+        const diagrams = !!vault.settings?.mermaid;   // switched on / off: draw or show the code again
+        if (diagrams !== this.diagrams) { this.diagrams = diagrams; this.editor.dispatch({ effects: refreshBlocks.of(null) }); if (this.mode === 'preview') this.renderPreview(); }
+      }),
       on('page-breaks-changed', () => this.schedulePages(true)),
       on('vault-changed', () => { this.editor.dispatch({ effects: refreshImages.of(null) }); this.updateBreadcrumb(); }),
       on('flush', () => this.flush()),
@@ -358,6 +363,8 @@ export class MarkdownView extends View {
 
   // ---------- modes ----------
 
+  private diagrams = !!vault.settings?.mermaid;
+
   toggleMode() { this.mode = this.mode === 'source' ? 'preview' : 'source'; this.applyMode(); this.leaf.ws.requestSave(); }
 
   private applyMode() {
@@ -392,6 +399,7 @@ export class MarkdownView extends View {
       this.previewEl.replaceChildren(sizer);
       addReadingFolds(sizer);
       this.fillEmbeds(sizer);
+      renderDiagrams(sizer, isDark());
       return;
     }
     const slices = await measurePages(text, this.path);
@@ -434,6 +442,7 @@ export class MarkdownView extends View {
       const body = h('div', { cls: 'markdown-embed-content markdown-rendered' });
       body.innerHTML = render(res.text, { path: res.path, showProperties: false });
       el.appendChild(body);
+      renderDiagrams(body, isDark());
       this.fillEmbeds(body, depth + 1);
     }
   }
@@ -967,6 +976,7 @@ async function measurePages(text: string, path: string) {
   applyGeomVars(el, g);
   el.innerHTML = render(text, { path, showProperties: false });
   await whenImagesLoaded(el);
+  await renderDiagrams(el);   // drawn before paginating, as in the PDF (always light there)
   scaleImages(el, contentSize(g).w, editorTextWidth());
   return paginate(el, contentSize(g).h);
 }
