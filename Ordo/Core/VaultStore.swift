@@ -208,17 +208,36 @@ final class VaultStore {
         var files: Set<String> = []
         var folders: Set<String> = []
         var placeholders: [URL] = []
+        /// Folders that could not be read ("" = the vault itself): iCloud busy, no permission …
+        /// What was known about them stays – an unreadable folder is not an empty one (#27).
+        var failed: Set<String> = []
+        func isUnderFailed(_ path: String) -> Bool { failed.contains { $0.isEmpty || path.hasPrefix($0 + "/") } }
     }
 
     nonisolated static func scan(root: URL) -> ScanResult {
         var r = ScanResult()
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey]
-        let rootPath = root.path.hasSuffix("/") ? String(root.path.dropLast()) : root.path
-        guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: [], errorHandler: { _, _ in true }) else { return r }
+        // the enumerator hands out resolved paths (/var → /private/var, a link to the iCloud folder):
+        // a vault opened through a symlinked path would otherwise list nothing
+        let given = root.path.hasSuffix("/") ? String(root.path.dropLast()) : root.path
+        let real = realpath(given, nil).map { c in defer { free(c) }; return String(cString: c) } ?? given
+        func relative(_ path: String) -> String? {
+            let p = path.hasSuffix("/") ? String(path.dropLast()) : path
+            for base in [given, real] where p.hasPrefix(base + "/") { return String(p.dropFirst(base.count + 1)) }
+            return nil
+        }
+        // the enumerator reports an unreadable vault only to its error handler – and then lists nothing
+        guard (try? FileManager.default.contentsOfDirectory(atPath: given)) != nil else { r.failed.insert(""); return r }
+        final class Failures { var paths: Set<String> = [] }
+        let failures = Failures()
+        let handler: (URL, Error) -> Bool = { url, _ in
+            failures.paths.insert(relative(url.path) ?? "")
+            return true
+        }
+        guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: [], errorHandler: handler) else { r.failed.insert(""); return r }
         for case let url as URL in en {
             let name = url.lastPathComponent
-            guard url.path.hasPrefix(rootPath + "/") else { continue }
-            let rel = String(url.path.dropFirst(rootPath.count + 1))
+            guard let rel = relative(url.path) else { continue }
             let vals = try? url.resourceValues(forKeys: Set(keys))
             if vals?.isSymbolicLink == true { continue }   // links may point outside the vault
             if vals?.isDirectory == true {
@@ -244,6 +263,7 @@ final class VaultStore {
                 r.files.insert(rel)
             }
         }
+        r.failed = failures.paths
         return r
     }
 
@@ -272,9 +292,22 @@ final class VaultStore {
         while isLoading { if let running = refreshing { await running.value } else { await refresh() } }
     }
 
+    /// The last scan could not read (part of) the vault; the caller tries again a little later.
+    private(set) var scanFailed = false
+
     private func scanOnce() async {
         let root = self.root
-        let result = await Task.detached(priority: .utility) { Self.scan(root: root) }.value
+        var result = await Task.detached(priority: .utility) { Self.scan(root: root) }.value
+        scanFailed = !result.failed.isEmpty
+        if scanFailed {
+            // keep what lies in unreadable folders, instead of reporting it all as deleted (#27)
+            for (path, meta) in notes where result.notes[path] == nil && result.isUnderFailed(path) {
+                result.notes[path] = ScanEntry(modified: mtimes[path] ?? .distantPast, placeholder: meta.isPlaceholder)
+            }
+            for f in files where result.isUnderFailed(f) { result.files.insert(f) }
+            for f in folders where result.isUnderFailed(f) || result.failed.contains(f) { result.folders.insert(f) }
+            for (p, st) in stats where result.stats[p] == nil && result.isUnderFailed(p) { result.stats[p] = st }
+        }
 
         let known = mtimes
         let toLoad = result.notes.compactMap { path, entry -> String? in

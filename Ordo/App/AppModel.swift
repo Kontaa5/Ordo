@@ -25,6 +25,8 @@ final class AppModel {
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var lastRevision = -1
     @ObservationIgnored private var lastPurge = Date()
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var retries = 0
     #if os(macOS)
     @ObservationIgnored private var watcher: FileWatcher?
     #endif
@@ -61,6 +63,7 @@ final class AppModel {
             lastPurge = Date(); store.purgeTrash()   // old trash goes at start (and once a day after)
             lastRevision = store.revision
             shell.callJSON("ordo.host.vaultOpened", vaultInfo(store))
+            retryIfUnreadable(store)
             #if os(macOS)
             startGit()
             #endif
@@ -164,6 +167,7 @@ final class AppModel {
         gitTask?.cancel(); gitTask = nil; gitCheck?.cancel(); gitAutoCommit?.cancel(); git = nil
         #endif
         refreshTask?.cancel()
+        retryTask?.cancel(); retryTask = nil; retries = 0
         if let v = vault { v.root.stopAccessingSecurityScopedResource() }
         vault = nil
         SchemeHandler.vaultRoot = nil
@@ -173,11 +177,27 @@ final class AppModel {
 
     func refreshNow() {
         guard let v = vault else { return }
-        Task { await v.refresh(); pushIndexIfNeeded() }
+        Task { await v.refresh(); pushIndexIfNeeded(); retryIfUnreadable(v) }
         purgeTrashIfDue()
         #if os(macOS)
         gitStatusSoon()
         #endif
+    }
+
+    /// The vault (or a folder in it) could not be read – iCloud busy, the Mac just woke up …:
+    /// try again a few times, so the list catches up even without a new file event (#27).
+    private func retryIfUnreadable(_ v: VaultStore) {
+        guard v.scanFailed else { retries = 0; return }
+        guard retryTask == nil, retries < 3 else { return }
+        retries += 1
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, let self, self.vault === v else { return }
+            self.retryTask = nil
+            await v.refresh()
+            self.pushIndexIfNeeded()
+            self.retryIfUnreadable(v)
+        }
     }
 
     func pushIndexIfNeeded() {

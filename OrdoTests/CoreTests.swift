@@ -421,3 +421,47 @@ final class InPlaceWriteTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 }
+
+final class ScanTests: XCTestCase {
+    /// A folder that cannot be read for a moment (iCloud, permissions) is not an empty folder:
+    /// its notes must stay in the list instead of vanishing (#27).
+    @MainActor
+    func testUnreadableFolderKeepsItsNotes() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("ordo-scan-\(UUID().uuidString)")
+        let sub = root.appendingPathComponent("INSY")
+        try fm.createDirectory(at: sub, withIntermediateDirectories: true)
+        defer {
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path)
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sub.path)
+            try? fm.removeItem(at: root)
+        }
+        try "a".write(to: root.appendingPathComponent("Oben.md"), atomically: true, encoding: .utf8)
+        try "b".write(to: sub.appendingPathComponent("ACID.md"), atomically: true, encoding: .utf8)
+        let store = VaultStore(root: root)
+        await store.refresh()
+        XCTAssertEqual(Set(store.notes.keys), ["Oben.md", "INSY/ACID.md"])
+
+        // a subfolder becomes unreadable: its note stays, the rest is scanned as usual
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: sub.path)
+        try "c".write(to: root.appendingPathComponent("Neu.md"), atomically: true, encoding: .utf8)
+        await store.refresh()
+        XCTAssertTrue(store.scanFailed)
+        XCTAssertEqual(Set(store.notes.keys), ["Oben.md", "INSY/ACID.md", "Neu.md"])
+        XCTAssertTrue(store.folders.contains("INSY"))
+
+        // the whole vault becomes unreadable: nothing disappears
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sub.path)
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: root.path)
+        await store.refresh()
+        XCTAssertTrue(store.scanFailed)
+        XCTAssertEqual(store.notes.count, 3)
+
+        // readable again: everything is current, a real deletion still counts
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path)
+        try fm.removeItem(at: root.appendingPathComponent("Neu.md"))
+        await store.refresh()
+        XCTAssertFalse(store.scanFailed)
+        XCTAssertEqual(Set(store.notes.keys), ["Oben.md", "INSY/ACID.md"])
+    }
+}
