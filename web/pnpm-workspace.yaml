@@ -1,0 +1,3 @@
+# Pakete dürfen beim Installieren keine Skripte ausführen; esbuild läuft auch ohne
+allowBuilds:
+  esbuild: false

@@ -137,14 +137,15 @@ git add Casks/ordo.rb project.yml Ordo.xcodeproj Ordo/Resources/Web && git commi
 
 - Commit-Messages auf Deutsch: kurze Zeile, was und warum.
 - Nicht mitcommitten: gelöschte Dateien unter `Ordo Demo/` (lokal, absichtlich).
+- Autor-Adresse = GitHub-noreply aus der globalen Git-Einstellung; keine eigene in `.git/config` setzen.
 
-## Offene Arbeit (Stand 2026-12-24) – hier weitermachen
+## Offene Arbeit (Stand 2026-12-25) – hier weitermachen
 
-**1. Security-Audit (`/insurance-security`) – Funde behoben, Release 0.1.24 fehlt noch (Stand 2026-12-24)**
+**1. ✅ Security-Audit (`/insurance-security`) – Funde behoben, veröffentlicht mit 0.1.24 (2026-12-25)**
 - Bericht: `~/security-audit-skill/Ordo/run-1/REPORT.md` + `NEEDS-VALIDATION.md` (außerhalb des Repos). Status „unvollständig“: Phase 5 und Abschluss-Kritik nicht gelaufen (Agenten-Budget).
-- **Bis 0.1.23 führt Ordo beim bloßen Öffnen eines präparierten Vaults fremde Befehle aus** → 0.1.24 bald veröffentlichen (vorher fragen).
-- Offen (fragen): `dompurify` 3.4.17 → 3.5.x (Meldungen betreffen nur `SAFE_FOR_TEMPLATES`, von Ordo nicht genutzt); `web/pnpm-lock.yaml` committen und `package-lock.json` löschen; Autor-Adresse auf GitHub-noreply (die Adresse in `.git/config` überstimmt die globale).
+- Bis 0.1.23 führte Ordo beim bloßen Öffnen eines präparierten Vaults fremde Befehle aus.
 - Restrisiko: Text in Hintergrundfarbe wird mitkopiert; Ordnername, der für git wie `.git` aussieht, stoppt Sicherungen mit Fehler; keine Notarisierung/Sandbox; `window.ordo.debug` auch im Release; `trashDays` aus Vault-Daten.
+- Offen (klein): `@lezer/common` wird in `blocks.ts` nur als Typ importiert, steht aber nicht in `package.json` → `pnpm run typecheck` meldet 1 Fehler, der Build läuft.
 
 **2. ✅ Mermaid (#26) – gebaut 2026-12-23: Schalter Einstellungen › Editor „Mermaid-Diagramme“ (`mermaid` in VaultSettings), eigenes Bundle `mermaid.js` (mermaid 12.4.1, lädt `web/src/diagrams.ts` nur bei Bedarf), läuft ohne `unsafe-eval`. Flowchart-`>` in Beschriftungen wird zu `#gt;` (Mermaid-Fehler), `<a>` aus `click` → `<g>`. Ursprünglicher Plan:** Mermaid als Plugin – von Gabriel freigegeben („ja mach mermaid als plugin danach“), nach dem Audit**
 - Schalter in den Einstellungen „Mermaid-Diagramme“, Standard **aus**; aus = nichts wird geladen.
@@ -174,4 +175,4 @@ git add Casks/ordo.rb project.yml Ordo.xcodeproj Ordo/Resources/Web && git commi
 - 0.1.21: Formeln in serifenloser Schrift (SF statt LaTeX-Buchschrift, `shared.css`); Ausrichtung pro Formel über `$$ %left` / `$$ %right` oder `%left` als erste Zeile im Block (TeX-Kommentar, Obsidian ignoriert es; `mathOpenAlign`/`renderMath` in `math.ts`, mehrzeilig als `aligned`); Striche (f′) und `|` bleiben in KaTeX-Schrift (`.ordo-kmain`); `%` in einer Formel wird beim Tippen zu `\%` (sonst LaTeX-Kommentar, Rest der Zeile verschwand; `mathPercent` in `modals/mathPalette.ts`); Funktionsgraphen als ```` ```functionplot ```` (Format des Obsidian-Plugins „Functionplot“, läuft auch am iPhone; `web/src/plot.ts`: eigener Formel-Parser ohne `eval`, schlichtes SVG; Editor: Block `plot` + Live-Vorschau beim Bearbeiten in `blocks.ts`, Lesemodus/PDF über den `fence`-Renderer in `markdown.ts`, Aussehen in `shared.css` `.ordo-plot*`); Formeln mit `\\` über mehrere Zeilen überlappen nicht mehr (`texForDisplay` in `math.ts`: als `gathered` mit `\\[0.8em]`, gilt für Editor, Lesemodus und PDF); im bearbeiteten `$$`-Block keine Markdown-Formatierung mehr (`*` blieb versteckt + kursiv; `editedMath` in `blocks.ts`)
 - 0.1.22: Dezimalkomma in Formeln ohne Abstand (`0,3` statt `0, 3`; nur zwischen zwei Ziffern, nur in der Darstellung: `decimal` in `renderMath`, `math.ts`)
 - 0.1.23: Dateiliste bleibt, wenn der Vault kurz nicht lesbar ist (#27; `scanFailed`/`retryIfUnreadable`, auch Vault-Pfad über Symlink); Mermaid-Diagramme als Schalter (#26)
-- Noch ohne Release: Security-Audit behoben (siehe „Security-Regeln“): Git-Ziel braucht Zustimmung, präparierte Vaults führen nichts aus, versteckter Text wird nicht mitkopiert, Themes ohne Webadressen
+- 0.1.24: Security-Audit behoben (siehe „Security-Regeln“): Git-Ziel braucht Zustimmung, präparierte Vaults führen nichts aus, versteckter Text wird nicht mitkopiert, Themes ohne Webadressen; DOMPurify 3.5.2; Pakete nur noch über `web/pnpm-lock.yaml`

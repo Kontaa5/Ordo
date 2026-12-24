@@ -37,8 +37,8 @@ Hintergrund**, solange dein Mac läuft und im selben WLAN ist.
 2. iPhone per Kabel anschließen › AltServer-Symbol › *Install AltStore* › iPhone wählen.
 3. Am iPhone: Einstellungen › Allgemein › VPN & Geräteverwaltung › deiner Apple-ID vertrauen.
    Außerdem Einstellungen › Datenschutz & Sicherheit › **Entwicklermodus** einschalten.
-4. Ordo als Datei bauen – im Projektordner (einmalig vorher: `brew install node xcodegen`
-   und `cd web && npm ci && cd ..`):
+4. Ordo als Datei bauen – im Projektordner (einmalig vorher: `brew install node pnpm xcodegen`
+   und `cd web && pnpm install && cd ..`):
    ```bash
    tools/build-ipa.sh
    ```
