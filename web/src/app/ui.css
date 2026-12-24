@@ -1171,3 +1171,6 @@ body.is-mobile .modal .setting-item-description { overflow-wrap: anywhere; }
 
 .ordo-versions-pane-all { margin: 8px 12px 10px; width: calc(100% - 24px); }
 .ordo-versions-pane-row .tree-item-inner { font-size: var(--font-ui-small); }
+
+/* Raw HTML in a note stays in the note's own area, even with position: fixed or the classes of Ordo's dialogs */
+.markdown-preview-view, .markdown-source-view .cm-scroller, .ordo-versions-preview { contain: layout paint; }

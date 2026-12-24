@@ -82,7 +82,7 @@ export function parseExpr(src: string, variable = 'x'): Fn {
     if (/^[\d.]/.test(t)) { const v = parseFloat(t); if (!isFinite(v)) throw new Error(`„${t}“ ist keine Zahl`); return () => v; }
     if (/^[a-zA-Z_]/.test(t)) {
       if (t === variable) return x => x;
-      if (t in CONSTS) { const v = CONSTS[t]; return () => v; }
+      if (Object.prototype.hasOwnProperty.call(CONSTS, t)) { const v = CONSTS[t]; return () => v; }
       if (Object.prototype.hasOwnProperty.call(FUNCS, t)) {
         const f = FUNCS[t];
         if (peek() !== '(') { const a = power(); return x => f(a(x)); }   // "sin x"
@@ -115,6 +115,8 @@ function gamma(z: number): number {   // for n! (Lanczos)
 
 // ---------- block format ----------
 
+const MAX_FNS = 20;
+
 export function parsePlot(src: string): Plot {
   const p: Plot = { title: '', xLabel: '', yLabel: '', bounds: [-10, 10, -10, 10], grid: false, fns: [], errors: [] };
   let lines = src.split('\n');
@@ -131,7 +133,9 @@ export function parsePlot(src: string): Plot {
         else if (key === 'grid') p.grid = /^(true|1|yes|ja)$/i.test(val);
         else if (key === 'bounds') {
           const n = val.replace(/[[\]]/g, '').split(',').map(v => { try { return parseExpr(v)(0); } catch { return NaN; } });
-          if (n.length === 4 && n.every(isFinite) && n[0] < n[1] && n[2] < n[3]) p.bounds = n as Plot['bounds'];
+          // far out numbers with a tiny range (1e16 … 1e16+4) can't be counted through any more
+          const wide = (a: number, b: number) => b - a > 1e-6 * Math.max(Math.abs(a), Math.abs(b)) && b - a > 1e-12 && b - a < 1e15;
+          if (n.length === 4 && n.every(isFinite) && wide(n[0], n[1]) && wide(n[2], n[3])) p.bounds = n as Plot['bounds'];
           else p.errors.push('bounds: [min x, max x, min y, max y]');
         }
       }
@@ -142,6 +146,9 @@ export function parsePlot(src: string): Plot {
     const l = raw.trim();
     if (!l || l.startsWith('%') || l.startsWith('//')) continue;
     const m = /^([A-Za-z_][A-Za-z_0-9]*'*)\s*\(\s*([A-Za-z_])\s*\)\s*=(.*)$/.exec(l) ?? /^(y)\s*=(.*)$/.exec(l);
+    if (p.fns.length >= MAX_FNS) { p.errors.push(`Höchstens ${MAX_FNS} Funktionen`); break; }
+    if (p.errors.length >= 20) break;
+    if (l.length > 500) { p.errors.push(l.slice(0, 40) + ' …: zu lang'); continue; }
     const name = m ? m[1] : '', v = m && m.length === 4 ? m[2] : 'x', expr = m ? m[m.length - 1] : l;
     try { p.fns.push({ name, f: parseExpr(expr, v) }); }
     catch (e) { p.errors.push(`${l}: ${(e as Error).message}`); }
@@ -162,6 +169,12 @@ const fmt = (v: number, step: number) => {
   const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
   return (Math.abs(v) < step / 1e6 ? 0 : v).toFixed(d).replace('-', '−');
 };
+/** Multiples of `step` from a to b – counted with whole numbers and limited, so it always ends. */
+function ticks(a: number, b: number, step: number): number[] {
+  const first = Math.ceil(a / step), out: number[] = [];
+  for (let i = 0; i < 60 && (first + i) * step <= b + step * 1e-6; i++) out.push((first + i) * step);
+  return out;
+}
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
 export function renderPlot(src: string): string {
@@ -175,8 +188,8 @@ export function renderPlot(src: string): string {
 
   if (p.grid) {
     const g: string[] = [];
-    for (let v = Math.ceil(x0 / xs) * xs; v <= x1 + 1e-9; v += xs) if (sx(v) > PAD + 2 && sx(v) < W - PAD - 2) g.push(`M${r1(sx(v))} ${PAD}V${H - PAD}`);   // none on the edge: no frame
-    for (let v = Math.ceil(y0 / ys) * ys; v <= y1 + 1e-9; v += ys) if (sy(v) > PAD + 2 && sy(v) < H - PAD - 2) g.push(`M${PAD} ${r1(sy(v))}H${W - PAD}`);
+    for (const v of ticks(x0, x1, xs)) if (sx(v) > PAD + 2 && sx(v) < W - PAD - 2) g.push(`M${r1(sx(v))} ${PAD}V${H - PAD}`);   // none on the edge: no frame
+    for (const v of ticks(y0, y1, ys)) if (sy(v) > PAD + 2 && sy(v) < H - PAD - 2) g.push(`M${PAD} ${r1(sy(v))}H${W - PAD}`);
     out.push(`<path class="ordo-plot-grid" d="${g.join('')}"/>`);
   }
   out.push(`<path class="ordo-plot-axis" d="M${PAD} ${r1(ax)}H${W - PAD}M${r1(ay)} ${PAD}V${H - PAD}"/>`);
@@ -184,14 +197,14 @@ export function renderPlot(src: string): string {
   // tick labels: small, quiet, next to the axes; the 0 only once
   const labels: string[] = [];
   const below = ax < H - 24;
-  for (let v = Math.ceil(x0 / xs) * xs; v <= x1 + 1e-9; v += xs) {
+  for (const v of ticks(x0, x1, xs)) {
     const x = sx(v);
     if (Math.abs(v) < xs / 2 || x < 14 || x > W - 14) continue;
     labels.push(`<text x="${r1(x)}" y="${r1(below ? ax + 15 : ax - 6)}" text-anchor="middle">${fmt(v, xs)}</text>`);
     if (!p.grid) out.push(`<path class="ordo-plot-tick" d="M${r1(x)} ${r1(ax - 3)}v6"/>`);
   }
   const left = ay > 30;
-  for (let v = Math.ceil(y0 / ys) * ys; v <= y1 + 1e-9; v += ys) {
+  for (const v of ticks(y0, y1, ys)) {
     const y = sy(v);
     if (Math.abs(v) < ys / 2 || y < 10 || y > H - 10) continue;
     labels.push(`<text x="${r1(left ? ay - 6 : ay + 6)}" y="${r1(y + 4)}" text-anchor="${left ? 'end' : 'start'}">${fmt(v, ys)}</text>`);
@@ -221,7 +234,7 @@ export function renderPlot(src: string): string {
     if (fn.name && last) {
       const lx = last[0];
       let ly = last[1];
-      while (placed.some(([px, py]) => Math.abs(px - lx) < 24 && Math.abs(py - ly) < 16)) ly += 16;   // names must not sit on each other
+      for (let i = 0; i < MAX_FNS && placed.some(([px, py]) => Math.abs(px - lx) < 24 && Math.abs(py - ly) < 16); i++) ly += 16;   // names must not sit on each other
       placed.push([lx, ly]);
       out.push(`<text class="ordo-plot-fname ordo-plot-c${k % 6}" x="${r1(Math.min(lx + 6, W - PAD - 2))}" y="${r1(Math.min(Math.max(ly - 6, 14), H - 8))}" text-anchor="${lx > W - 40 ? 'end' : 'start'}">${esc(fn.name)}</text>`);
     }

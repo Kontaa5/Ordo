@@ -28,6 +28,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
     else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
     else if (k === 'dataset') Object.assign(el.dataset, v);
+    else if (k === 'value' && el instanceof HTMLInputElement) el.value = String(v);   // not as an attribute: theme CSS could read it
     else el.setAttribute(k, v === true ? '' : String(v));
   }
   for (const c of children.flat()) {

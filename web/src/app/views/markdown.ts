@@ -31,7 +31,7 @@ import { codeLanguage, codeHighlightStyle } from '../editor/code';
 import { mathCompletion, mathTab, mathPercent } from '../modals/mathPalette';
 import { render, COPY_ICON, CHECK_ICON } from '../../markdown';
 import { paginate, applyGeomVars, contentSize, whenImagesLoaded, scaleImages, editorTextWidth } from '../../paginate';
-import { pasteText, inCodeBlock, reindentPaste, fencedCodeAt, selectionToMarkdown, ORDO_MD, plainMarkdown, richHTML, wordSafeCode } from '../../clipboard';
+import { pasteText, inCodeBlock, reindentPaste, fencedCodeAt, selectionToMarkdown, selectedContent, ORDO_MD, plainMarkdown, richHTML, wordSafeCode } from '../../clipboard';
 import { createSearchPanel } from '../editor/searchPanel';
 import { headingFold, addReadingFolds, restoreFolds, foldAllHeadings } from '../editor/headingFold';
 export { foldAllHeadings };
@@ -467,7 +467,7 @@ export class MarkdownView extends View {
       if (ext) { e.preventDefault(); request('external', { url: ext.getAttribute('href') }); return; }
       const tag = el.closest('a.tag') as HTMLElement | null;
       if (tag) { e.preventDefault(); emit('open-tag', tag.dataset.tag); return; }
-      const copy = el.closest('.copy-code-button') as HTMLElement | null;
+      const copy = el.closest('.copy-code-button[data-copy]') as HTMLElement | null;
       if (copy) {
         navigator.clipboard?.writeText(copy.parentElement?.querySelector('code')?.textContent ?? '');
         copy.innerHTML = CHECK_ICON; copy.classList.add('is-copied');
@@ -563,9 +563,8 @@ export class MarkdownView extends View {
 
   /** Markdown for Ordo/Obsidian, formatted HTML for Mail, Pages, Word … */
   private fillClipboard(dt: DataTransfer, md: string, sel?: Selection) {
-    const div = document.createElement('div');
-    if (sel) for (let i = 0; i < sel.rangeCount; i++) div.appendChild(sel.getRangeAt(i).cloneContents());
-    else div.innerHTML = render(md, { path: this.path, showProperties: false });
+    const div = sel ? selectedContent(sel) : document.createElement('div');
+    if (!sel) div.innerHTML = render(md, { path: this.path, showProperties: false });
     div.querySelectorAll('button, .copy-code-button, .katex-mathml, table.properties').forEach(el => el.remove());
     wordSafeCode(div);
     dt.setData('text/plain', md);

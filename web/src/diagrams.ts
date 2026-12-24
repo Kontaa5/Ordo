@@ -26,11 +26,36 @@ function load(): Promise<Api> {
 function clean(svg: string): string {
   // a node with `click` sits in an <a> that carries its position: keep it as a plain group, without the link
   svg = svg.replace(/<a\b/g, '<g').replace(/<\/a>/g, '</g>');
-  return DOMPurify.sanitize(svg, {
+  const safe = DOMPurify.sanitize(svg, {
     USE_PROFILES: { svg: true, svgFilters: true },
     ADD_TAGS: ['style'],
     FORBID_TAGS: ['foreignObject', 'a', 'image', 'use', 'script', 'animate', 'set', 'animateMotion', 'animateTransform'],
   });
+  const box = document.createElement('template');
+  box.innerHTML = safe;
+  const root = box.content.querySelector('svg');
+  box.content.querySelectorAll('style').forEach(st => { st.textContent = root?.id ? ownRules(st.textContent ?? '', root.id) : ''; });
+  box.content.querySelectorAll<SVGElement>('[style]').forEach(el => {
+    if (WEB_URL.test(el.getAttribute('style') ?? '')) el.removeAttribute('style');
+  });
+  return box.innerHTML;
+}
+
+/** Anything but url(#id), i.e. addresses outside the drawing – also written with escapes. */
+const WEB_URL = /\\|image-set|url\((?!\s*["']?#)/i;
+
+/** A <style> inside an SVG counts for the whole app: keep only the rules for this drawing (#id …). */
+function ownRules(css: string, id: string): string {
+  const sheet = new CSSStyleSheet();
+  try { sheet.replaceSync(css); } catch { return ''; }
+  const own = (sel: string) => sel.split(',').every(s => s.trim().startsWith('#' + id)) && !/[~+]/.test(sel);
+  return [...sheet.cssRules].map(r => {
+    if (r instanceof CSSKeyframesRule) return WEB_URL.test(r.cssText) ? '' : r.cssText;
+    if (!(r instanceof CSSStyleRule) || !own(r.selectorText)) return '';
+    r.style.removeProperty('position');
+    const text = `${r.selectorText} { ${r.style.cssText} }`;   // without nested rules
+    return WEB_URL.test(text) ? '' : text;
+  }).join('\n');
 }
 
 const cache = new Map<string, { svg?: string; error?: string }>();
@@ -54,7 +79,8 @@ export function hasDiagrams(root: ParentNode) {
 /** Draws every ```mermaid block in `root`. Resolves when all are done (the PDF waits for it before paginating). */
 export async function renderDiagrams(root: ParentNode, dark = false): Promise<void> {
   if (!hasDiagrams(root)) return;
-  for (const el of Array.from(root.querySelectorAll<HTMLElement>('.ordo-mermaid:not([data-rendered])'))) {
+  // at most 50 drawings per note: each one blocks the app for a moment
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>('.ordo-mermaid:not([data-rendered])')).slice(0, 50)) {
     const src = el.querySelector('code')?.textContent ?? '';
     el.dataset.rendered = '1';
     if (!src.trim()) continue;

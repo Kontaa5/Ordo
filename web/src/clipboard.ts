@@ -146,11 +146,30 @@ export function pasteText(plain: string, html: string, insideCode: boolean): str
   } catch { return text; }
 }
 
+/** The selected part of the page, without what the reader can't see: raw HTML in a note may hide text
+ *  (display:none …) that would otherwise come along unnoticed, e.g. a command between two harmless ones. */
+export function selectedContent(sel: Selection): HTMLElement {
+  const div = document.createElement('div');
+  for (let i = 0; i < sel.rangeCount; i++) {
+    const range = sel.getRangeAt(i), at = range.commonAncestorContainer;
+    const top = at instanceof Element ? at : at.parentElement;
+    const hidden = [...top?.querySelectorAll<HTMLElement>('[style], [hidden]') ?? []].filter(el => {
+      if (el.closest('.katex') || !range.intersectsNode(el)) return false;
+      const s = getComputedStyle(el), r = el.getBoundingClientRect();
+      return s.display === 'none' || s.visibility !== 'visible' || +s.opacity < 0.1 || parseFloat(s.fontSize) < 2 || (!!el.textContent?.trim() && s.display !== 'inline' && (r.width < 2 || r.height < 2));
+    });
+    hidden.forEach(el => el.setAttribute('data-ordo-hidden', ''));
+    div.appendChild(range.cloneContents());
+    hidden.forEach(el => el.removeAttribute('data-ordo-hidden'));
+  }
+  div.querySelectorAll('[data-ordo-hidden]').forEach(el => el.remove());
+  return div;
+}
+
 /** Markdown for a DOM selection (copy in reading mode). */
 export function selectionToMarkdown(sel: Selection): string | null {
   if (!sel.rangeCount || sel.isCollapsed) return null;
-  const div = document.createElement('div');
-  for (let i = 0; i < sel.rangeCount; i++) div.appendChild(sel.getRangeAt(i).cloneContents());
+  const div = selectedContent(sel);
   // our own rendering: restore source forms of wikilinks, tags, images, checkboxes
   div.querySelectorAll<HTMLElement>('a.internal-link').forEach(a => a.replaceWith(`[[${a.dataset.href ?? a.textContent}]]`));
   div.querySelectorAll<HTMLElement>('a.tag').forEach(a => a.replaceWith(`#${a.dataset.tag ?? ''}`));
@@ -233,7 +252,9 @@ export async function richHTML(container: HTMLElement): Promise<string> {
   container.querySelectorAll('button, .copy-code-button, .katex-mathml, table.properties, .page-break, .edit-block-button, .ordo-heading-fold').forEach(el => el.remove());
   await Promise.all([...container.querySelectorAll('img')].map(async img => {
     try {
-      const blob = await (await fetch(img.src)).blob();
+      const res = await fetch(img.src), blob = await res.blob();
+      // only real pictures: ![x](Tagebuch.md) in a note from someone else must not take that note along
+      if (!res.ok || !blob.type.startsWith('image/')) { img.remove(); return; }
       img.src = await new Promise<string>((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = fail; r.readAsDataURL(blob); });
       img.removeAttribute('data-path');
     } catch { /* keep the link */ }

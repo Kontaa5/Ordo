@@ -3,6 +3,7 @@
 // Starts from the vault's .obsidian/appearance.json, stored in .ordo/appearance.json.
 
 import { request, emit } from './host';
+import { withoutWebAddresses } from '../cssGuard';
 import { setCustomHotkeys, getCustomHotkeys, Hotkey } from './commands';
 
 export interface Appearance {
@@ -129,7 +130,7 @@ export async function applyTheme() {
   document.body.classList.toggle('ordo-default-theme', !appearance.cssTheme);
   if (!appearance.cssTheme) { el.textContent = ''; return; }
   const css = await request<string | null>('themeCSS', { name: appearance.cssTheme }).catch(() => null);
-  el.textContent = css ?? '';
+  el.textContent = withoutWebAddresses(css ?? '');
   document.body.dataset.theme = appearance.cssTheme;
 }
 
@@ -154,7 +155,7 @@ export async function applySnippets() {
     const el = document.createElement('style');
     el.className = 'ordo-snippet';
     el.dataset.name = name;
-    el.textContent = css;
+    el.textContent = withoutWebAddresses(css);
     document.head.appendChild(el);
   }
 }
@@ -175,15 +176,17 @@ export async function applyStyleSettings() {
     const parts = key.split('@@');
     if (parts.length < 2) continue;
     const id = parts[1], mode = parts[2];
+    if (!/^[\w-]+$/.test(id)) continue;   // becomes a class or variable name
     if (value === true) { styleClasses.push(id); continue; }
     if (value === false || value == null) continue;
     const v = String(value);
+    if (/[;{}]/.test(v)) continue;   // one value, not more rules
     const isCss = /^(#|rgb|hsl|var\(|-?\d|calc\()/i.test(v) || /\b(px|em|rem|%)$/.test(v) || mode;
     if (isCss) (mode === 'light' ? light : mode === 'dark' ? dark : base).push(`--${id}: ${v};`);
     else if (/^[\w-]+$/.test(v)) styleClasses.push(v);
   }
   document.body.classList.add(...styleClasses);
-  el.textContent = `body { ${base.join(' ')} } body.theme-light { ${light.join(' ')} } body.theme-dark { ${dark.join(' ')} }`;
+  el.textContent = withoutWebAddresses(`body { ${base.join(' ')} } body.theme-light { ${light.join(' ')} } body.theme-dark { ${dark.join(' ')} }`);
 }
 
 function hexToHsl(hex: string): [number, number, number] {

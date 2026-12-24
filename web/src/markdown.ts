@@ -11,6 +11,7 @@ import { COL_START, COL_END, splitColumns } from './columns';
 import { mathPlugin } from './math';
 import { highlightToHTML } from './app/editor/code';
 import { ICONS } from './app/icons';
+import { own, stamp, unstamp } from './trust';
 
 let currentPath = '';
 
@@ -27,19 +28,20 @@ function wikilink(state: StateInline, silent: boolean) {
   const embed = src.charCodeAt(pos) === 0x21; // !
   if (embed) pos++;
   if (src.charCodeAt(pos) !== 0x5b || src.charCodeAt(pos + 1) !== 0x5b) return false;
-  const end = src.indexOf(']]', pos + 2);
-  if (end < 0) return false;
+  const nl = src.indexOf('\n', pos), line = src.slice(pos, nl < 0 ? Math.min(src.length, pos + 5000) : Math.min(nl, pos + 5000));   // a link never spans lines
+  const end = pos + line.indexOf(']]', 2);
+  if (end < pos) return false;
   const inner = src.slice(pos + 2, end);
   if (inner.includes('\n') || inner.includes('[[')) return false;
   if (!silent) {
     const tok = state.push('html_inline', '', 0);
-    tok.content = renderWikilink(inner, embed);
+    tok.content = own(renderWikilink(inner, embed));
   }
   state.pos = end + 2;
   return true;
 }
 
-export function renderWikilink(inner: string, embed: boolean): string {
+function renderWikilink(inner: string, embed: boolean): string {
   const bar = inner.indexOf('|');
   const targetFull = bar >= 0 ? inner.slice(0, bar) : inner;
   const alias = bar >= 0 ? inner.slice(bar + 1) : '';
@@ -75,7 +77,7 @@ function tag(state: StateInline, silent: boolean) {
   if (!name || /^\d+$/.test(name)) return false;
   if (!silent) {
     const tok = state.push('html_inline', '', 0);
-    tok.content = `<a class="tag" data-tag="${esc(name)}">#${esc(name)}</a>`;
+    tok.content = own(`<a class="tag" data-tag="${esc(name)}">#${esc(name)}</a>`);
   }
   state.pos = p;
   return true;
@@ -184,16 +186,21 @@ md.core.ruler.after('inline', 'pagebreaks', (state: StateCore) => {
 });
 
 // ---------- %%columns%% … %%column%% … %%/columns%% (invisible markers in Obsidian) ----------
+const noColumnEnd = new WeakMap<object, { endLine: number; from: number }>();
 md.block.ruler.before('paragraph', 'ordo_columns', (state, startLine, endLine, silent) => {
   const lineText = (l: number) => state.src.slice(state.bMarks[l] + state.tShift[l], state.eMarks[l]);
   if (state.sCount[startLine] - state.blkIndent >= 4 || !COL_START.test(lineText(startLine))) return false;
+  // no end marker below (found out by an earlier %%columns%% line): don't search the rest of the note again and again
+  const open = noColumnEnd.get(state.bMarks);
+  if (open && open.endLine === endLine && startLine >= open.from) return false;
   let end = startLine + 1;
   while (end < endLine && !COL_END.test(lineText(end))) end++;
-  if (end >= endLine) return false;   // no end marker: plain text
+  if (end >= endLine) { noColumnEnd.set(state.bMarks, { endLine, from: startLine }); return false; }   // no end marker: plain text
   if (silent) return true;
   const block = Array.from({ length: end - startLine + 1 }, (_, i) => state.src.slice(state.bMarks[startLine + i], state.eMarks[startLine + i])).join('\n');
-  // each part rendered on its own, padded so its blocks keep their real line numbers (click → line)
-  const cols = splitColumns(block).map(p => `<div class="callout" data-callout="blank"><div class="callout-content">${md.render('\n'.repeat(startLine + p.line) + p.text)}</div></div>`).join('');
+  // each part rendered on its own; afterwards its blocks get their real line numbers (click → line)
+  const shift = (html: string, by: number) => html.replace(/ data-(line|task-line)="(\d+)"/g, (_m, k, n) => ` data-${k}="${+n + by}"`);
+  const cols = splitColumns(block).map(p => `<div class="callout" data-callout="blank"><div class="callout-content">${shift(md.render(p.text), startLine + p.line)}</div></div>`).join('');
   const tok = state.push('html_block', '', 0);
   tok.map = [startLine, end + 1];
   tok.content = `<div class="callout" data-callout="multi-column" data-line="${startLine}"><div class="callout-content">${cols}</div></div>\n`;
@@ -216,7 +223,7 @@ md.renderer.rules.fence = (tokens: Token[], idx) => {
   if (lang === 'functionplot') return renderPlot(t.content).replace('<div class="ordo-plot">', `<div class="ordo-plot" data-line="${t.map?.[0] ?? 0}">`) + '\n';
   const code = lang ? highlightToHTML(t.content.replace(/\n$/, ''), lang) : esc(t.content.replace(/\n$/, ''));
   const cls = lang ? ` class="language-${esc(lang)}"` : '';
-  const pre = `<pre${cls} data-line="${t.map?.[0] ?? 0}"><code${cls}>${code}</code><button class="copy-code-button" aria-label="Kopieren" title="Kopieren">${COPY_ICON}</button></pre>`;
+  const pre = `<pre${cls} data-line="${t.map?.[0] ?? 0}"><code${cls}>${code}</code>${own('<button class="copy-code-button" data-copy="1" aria-label="Kopieren" title="Kopieren">')}${COPY_ICON}</button></pre>`;
   // ```mermaid: the code block stays as it is, diagrams.ts draws it (if switched on)
   if (lang === 'mermaid') return `<div class="ordo-mermaid" data-line="${t.map?.[0] ?? 0}">${pre}</div>\n`;
   return pre + '\n';
@@ -232,7 +239,7 @@ md.renderer.rules.link_open = (tokens: Token[], idx, opts, env, self) => {
   } else {
     t.attrSet('class', 'internal-link');
     let target = href; try { target = decodeURIComponent(href); } catch { /* keep raw */ }
-    t.attrSet('data-href', target);
+    t.attrSet('data-href', stamp(target));
     t.attrs = (t.attrs ?? []).filter(([k]) => k !== 'href');
   }
   return defaultLinkOpen(tokens, idx, opts, env, self);
@@ -252,7 +259,7 @@ md.renderer.rules.image = (tokens: Token[], idx) => {
     if (r) { url = fileURL(r); path = r; }
   }
   const style = [w ? `width:${w}px;flex:0 1 ${w}px` : '', h ? `height:${h}px` : ''].filter(Boolean).join(';');
-  return `<img class="ordo-img${align && align !== 'left' ? ` ordo-align-${align}` : ''}" decoding="async" src="${esc(url)}" data-path="${esc(path)}" alt="${esc(alt)}"${style ? ` style="${style}"` : ''}>`;
+  return own(`<img class="ordo-img${align && align !== 'left' ? ` ordo-align-${align}` : ''}" decoding="async" src="${esc(url)}" data-path="${esc(path)}" alt="${esc(alt)}"${style ? ` style="${style}"` : ''}>`);
 };
 
 // a paragraph made only of 2+ images on one line → row, side by side
@@ -311,7 +318,13 @@ export function toggleCallout(target: EventTarget | null): boolean {
 // a note may style its own text, but never lay itself over the app (fake dialogs, hidden buttons)
 DOMPurify.addHook('afterSanitizeAttributes', node => {
   const st = (node as HTMLElement).style;
-  if (st && /fixed|absolute|sticky/i.test(st.position)) st.removeProperty('position');
+  if (st && st.position && !/^(static|relative)$/i.test(st.position)) st.removeProperty('position');   // also var(--x)
+});
+// data-path, data-href … only as Ordo wrote them (see trust.ts)
+DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
+  const v = unstamp(data.attrName, data.attrValue);
+  if (v === null) data.keepAttr = false;
+  else if (v !== undefined) data.attrValue = v;
 });
 
 export function sanitize(html: string): string {
@@ -319,5 +332,6 @@ export function sanitize(html: string): string {
     ALLOWED_URI_REGEXP: SAFE_URI,
     FORBID_TAGS: ['style', 'form', 'iframe', 'frame', 'object', 'embed', 'base', 'meta', 'link'],
     ADD_ATTR: ['data-line', 'data-href', 'data-path', 'data-tex', 'data-display', 'data-callout', 'data-callout-fold'],
+    FORBID_ATTR: ['popover', 'popovertarget', 'popovertargetaction', 'command', 'commandfor'],   // would lie above the app
   });
 }

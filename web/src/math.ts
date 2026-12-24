@@ -2,6 +2,7 @@
 
 import katex from 'katex';
 import type { MarkdownIt } from 'markdown-it';
+import { own } from './trust';
 import type { StateInline, StateBlock } from 'markdown-it';
 
 function esc(s: string) { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); }
@@ -51,7 +52,7 @@ function inlineMath(state: StateInline, silent: boolean) {
   if (src[start + 1] === '$') {
     const end = src.indexOf('$$', start + 2);
     if (end < 0 || end === start + 2) return false;
-    if (!silent) state.push('html_inline', '', 0).content = renderMath(src.slice(start + 2, end), true);
+    if (!silent) state.push('html_inline', '', 0).content = own(renderMath(src.slice(start + 2, end), true));
     state.pos = end + 2;
     return true;
   }
@@ -62,7 +63,7 @@ function inlineMath(state: StateInline, silent: boolean) {
     end++;
   }
   if (end < 0 || end === start + 1) return false;
-  if (!silent) state.push('html_inline', '', 0).content = renderMath(src.slice(start + 1, end), false);
+  if (!silent) state.push('html_inline', '', 0).content = own(renderMath(src.slice(start + 1, end), false));
   state.pos = end + 1;
   return true;
 }
@@ -93,7 +94,7 @@ function blockMath(state: StateBlock, startLine: number, endLine: number, silent
   }
   if (silent) return true;
   const tok = state.push('html_block', '', 0);
-  tok.content = renderMath(tex.trim(), true, align).replace('<div ', `<div data-line="${startLine}" `) + '\n';
+  tok.content = own(renderMath(tex.trim(), true, align)).replace('<div ', `<div data-line="${startLine}" `) + '\n';
   tok.map = [startLine, line + 1];
   state.line = line + 1;
   return true;
