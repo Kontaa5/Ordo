@@ -2,7 +2,7 @@
 
 ## Bauen
 ```bash
-cd web && npm install && npm run build   # Oberfläche → Ordo/Resources/Web
+cd web && pnpm install && pnpm run build   # Oberfläche → Ordo/Resources/Web
 xcodegen generate                        # Ordo.xcodeproj (nach neuen/gelöschten Dateien)
 open Ordo.xcodeproj
 ```

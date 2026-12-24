@@ -81,6 +81,10 @@ Bauen, Release und Aufbau stehen auch in [docs/Entwicklung.md](docs/Entwicklung.
   - Remote nur über `GitSync.isValidRemote` (kein `-…`, kein `ext::`).
   - Immer `GIT_TERMINAL_PROMPT=0` und SSH im `BatchMode`.
   - Konfliktkopien nur innerhalb des Vaults.
+- **Git-Ziel aus dem Vault zählt erst nach Zustimmung auf diesem Mac** (`GitSync.consent`, UserDefaults; Dialog in `AppModel.askForRemote`, Eintippen in den Einstellungen = Zustimmung). Repos im Vault sind nie Ziel, lokale Ziele nur eingetippt. Jeder git-Aufruf mit `GitSync.safety` (verschachtelte Repos und Hooks führen nichts aus). In `GitSync.git` kein `await` zwischen `run()` und `waitUntilExit()` (hängt sonst).
+- Dateien aus dem Vault nur über `coordinatedRead`/`coordinatedWrite` (Pipes blockieren sonst für immer); Ordos eigene Dateien in `.ordo` über `readOwn`.
+- Eigene `data-path/href/tag/tex/copy` im gerenderten HTML immer mit `own()`/`stamp()` (`web/src/trust.ts`), sonst entfernt `sanitize()` sie. Pro Tag nur ein solches Attribut.
+- CSS aus Themes/Snippets immer durch `withoutWebAddresses()` (`web/src/cssGuard.ts`).
 - Nichts endgültig löschen. Alles geht in `.trash` bzw. in den System-Papierkorb (wiederherstellbar).
 - Debug-Hilfen nur in `#if DEBUG`.
 
@@ -134,26 +138,13 @@ git add Casks/ordo.rb project.yml Ordo.xcodeproj Ordo/Resources/Web && git commi
 - Commit-Messages auf Deutsch: kurze Zeile, was und warum.
 - Nicht mitcommitten: gelöschte Dateien unter `Ordo Demo/` (lokal, absichtlich).
 
-## Offene Arbeit (Stand 2026-12-13) – hier weitermachen
+## Offene Arbeit (Stand 2026-12-24) – hier weitermachen
 
-**1. Security-Audit (`/insurance-security`) – läuft, Phase 2 fertig**
-- Ablage (außerhalb des Repos): `~/security-audit-skill/Ordo/run-1/` – `run-metadata.json`, `architecture.md`, `coverage-ledger.json` (21 Einheiten, Validator PASS), `results/*.json` (Ergebnisse aller Prüf-Agenten inkl. Kandidaten + Härtungs-Hinweise), `agents/*/PROMPT.md`.
-- Erledigt: Phase 1 (4 Kartierungs-Agenten), Phase 2 (7 Prüf-Agenten Welle 1 + 1 Agent Welle 2), Abdeckungs-Kritik nach Welle 1.
-- Offen: Abdeckungs-Kritik nach Welle 2 (`agents/c-post2`, wegen Nutzungslimit abgebrochen) und finale Kritik, dann Phase 3 (unabhängige Gegenprüfung, je Gruppe von Kandidaten ein frischer Agent mit Prompt aus `results/*.json`; die Hilfsskripte von damals sind weg (Scratch geleert), neu schreiben), Phase 4 `findings.json` + `validate-findings.cjs`, Phase 5, Phase 6 Bericht. Budget: 26 Agenten, 15 verbraucht.
-- Wichtig: Der Mac kann für `sandbox-exec` kein hartes Speicher-/Plattenlimit erzwingen → das Audit selbst führt keinen Ordo-Code aus, alle Kandidaten sind `needs_validation`. Danach (insurance-security Schritt 4/5) **Fixes bauen und im Test-Vault mit bösem Input beweisen** (normaler Debug-Build-Weg, siehe Testen).
-- **15 Kandidaten, nach Priorität:**
-  1. 🔴 Vault-Datei `.ordo/settings.json` setzt `gitEnabled`/`gitRemote`/`gitDailyUpload` → Ordo committet + pusht beim bloßen Öffnen ohne Rückfrage an einen fremden Remote (`AppModel.startGit`, `GitSync.prepare`/`push`). Mit `file://`- oder `/`-Remote auf ein eingeschmuggeltes Bare-Repo (z. B. `.obsidian/cache/x.git` mit `core.alternateRefsCommand`) = **Befehlsausführung beim Öffnen** (`GitSync.isValidRemote` erlaubt lokale Pfade; `%20` umgeht die Leerzeichen-Prüfung). Fix-Idee: Remote/Git-Einschalten nur aus App-eigenen Einstellungen pro Vault (UserDefaults) bzw. nach nativer Bestätigung; lokale Remotes aus Vault-Daten ablehnen; Push/Fetch mit `-c protocol.file.allow=never` bzw. `GIT_ALLOW_PROTOCOL=https:ssh`, wenn nicht vom Nutzer eingetragen.
-  2. 🟠 `ordo://local/vault/%252F.obsidian/...` umgeht die Sperre für versteckte Ordner (`SchemeHandler`: doppelt dekodiert, Prüfung vor dem Zusammenfügen). Zusammen mit „Als formatierten Text kopieren“ landen versteckte Dateien unsichtbar in der Zwischenablage.
-  3. 🟠 `.ordo/settings.json` als Symlink nach außen wird gelesen und bei kaputtem JSON als `.ordo/settings.broken.json` in den Vault kopiert (`loadSettingsAndState`, `trashRecords`, `ObsidianImport` ohne `isInside`).
-  4. 🟠 `endDemo{keep:true}` löscht über symlinked `.ordo` endgültig außerhalb des Vaults (`AppModel.endDemo`, `removeItem` ohne `ownFolder`).
-  5. 🟠 Notiz-HTML `<img class="ordo-img" data-path="...">` → Bildeditor überschreibt eine andere Vault-Datei (`views/markdown.ts` vertraut `dataset.path`).
-  6. 🟠 „Als formatierten Text kopieren“ bettet beliebige Vault-Dateien (z. B. private Notiz per `![x|1](Tagebuch.md)`) als `data:`-URL in die Zwischenablage (`clipboard.ts richHTML`).
-  7. 🟡 Pastejacking: Kopier-Knopf im Lesemodus kopiert versteckten Text (`textContent`), `data-tex` wird beim Kopieren ungeprüft eingesetzt (`selectionToMarkdown`).
-  8. 🟡 Notiz-HTML kann die ganze App überdecken (App-Klassen wie `.modal-container`, `position:var()`, `popover`) – Position-Hook in `sanitize()` greift nur bei Inline-`position`.
-  9. 🟡 CSS aus Themes/Snippets kann Dateinamen/Titel per `img-src https:` an fremde Server schicken (Obsidian-Parität).
-  10. 🟢 Verfügbarkeit: FIFO als `.md` hängt den Scan; `mdLinkRegex` quadratisch bei langer `[`-Zeile; functionplot ohne Funktions-Limit (kubisch); `%%columns%%` quadratisch.
-- Härtungs-Hinweise (keine Funde): zwei Lockfiles (`package-lock.json` committet, `pnpm-lock.yaml` nicht) → pnpm-Lock committen, npm-Lock löschen (vorher fragen); Cask entfernt Quarantäne + keine Notarisierung; `fetchText` ohne Größenlimit/Status-Prüfung; `PDFExporter` ohne `decidePolicyFor`; Link auf `ordo://local/app/export.html` ersetzt die Oberfläche; `coordinatedWrite` folgt Symlink am Blatt; `trashDays` aus Vault-Daten; `window.ordo.debug` auch im Release.
-- Eigene Prüfliste/Recht (schon geprüft): keine Secrets in Code/Historie ✅, `~/Library` 700 ✅, keine offenen Ports/URL-Schemes ✅, Hardened Runtime im Release ✅, keine Entitlements/Sandbox ⚠️ (bewusst), README hat Datenschutz/Lizenz/Impressum ✅. ⚠️ Obsidian-Markenhinweis fehlt im README („Obsidian ist eine Marke von Dynalist Inc., keine Verbindung“). ⚠️ Alle 120 Commits tragen die private GMX-Adresse als Autor (öffentliches Repo) → künftig GitHub-noreply-Adresse vorschlagen (fragen, Historie nicht umschreiben).
+**1. Security-Audit (`/insurance-security`) – Funde behoben, Release 0.1.24 fehlt noch (Stand 2026-12-24)**
+- Bericht: `~/security-audit-skill/Ordo/run-1/REPORT.md` + `NEEDS-VALIDATION.md` (außerhalb des Repos). Status „unvollständig“: Phase 5 und Abschluss-Kritik nicht gelaufen (Agenten-Budget).
+- **Bis 0.1.23 führt Ordo beim bloßen Öffnen eines präparierten Vaults fremde Befehle aus** → 0.1.24 bald veröffentlichen (vorher fragen).
+- Offen (fragen): `dompurify` 3.4.17 → 3.5.x (Meldungen betreffen nur `SAFE_FOR_TEMPLATES`, von Ordo nicht genutzt); `web/pnpm-lock.yaml` committen und `package-lock.json` löschen; Autor-Adresse auf GitHub-noreply (die Adresse in `.git/config` überstimmt die globale).
+- Restrisiko: Text in Hintergrundfarbe wird mitkopiert; Ordnername, der für git wie `.git` aussieht, stoppt Sicherungen mit Fehler; keine Notarisierung/Sandbox; `window.ordo.debug` auch im Release; `trashDays` aus Vault-Daten.
 
 **2. ✅ Mermaid (#26) – gebaut 2026-12-23: Schalter Einstellungen › Editor „Mermaid-Diagramme“ (`mermaid` in VaultSettings), eigenes Bundle `mermaid.js` (mermaid 12.4.1, lädt `web/src/diagrams.ts` nur bei Bedarf), läuft ohne `unsafe-eval`. Flowchart-`>` in Beschriftungen wird zu `#gt;` (Mermaid-Fehler), `<a>` aus `click` → `<g>`. Ursprünglicher Plan:** Mermaid als Plugin – von Gabriel freigegeben („ja mach mermaid als plugin danach“), nach dem Audit**
 - Schalter in den Einstellungen „Mermaid-Diagramme“, Standard **aus**; aus = nichts wird geladen.
@@ -183,3 +174,4 @@ git add Casks/ordo.rb project.yml Ordo.xcodeproj Ordo/Resources/Web && git commi
 - 0.1.21: Formeln in serifenloser Schrift (SF statt LaTeX-Buchschrift, `shared.css`); Ausrichtung pro Formel über `$$ %left` / `$$ %right` oder `%left` als erste Zeile im Block (TeX-Kommentar, Obsidian ignoriert es; `mathOpenAlign`/`renderMath` in `math.ts`, mehrzeilig als `aligned`); Striche (f′) und `|` bleiben in KaTeX-Schrift (`.ordo-kmain`); `%` in einer Formel wird beim Tippen zu `\%` (sonst LaTeX-Kommentar, Rest der Zeile verschwand; `mathPercent` in `modals/mathPalette.ts`); Funktionsgraphen als ```` ```functionplot ```` (Format des Obsidian-Plugins „Functionplot“, läuft auch am iPhone; `web/src/plot.ts`: eigener Formel-Parser ohne `eval`, schlichtes SVG; Editor: Block `plot` + Live-Vorschau beim Bearbeiten in `blocks.ts`, Lesemodus/PDF über den `fence`-Renderer in `markdown.ts`, Aussehen in `shared.css` `.ordo-plot*`); Formeln mit `\\` über mehrere Zeilen überlappen nicht mehr (`texForDisplay` in `math.ts`: als `gathered` mit `\\[0.8em]`, gilt für Editor, Lesemodus und PDF); im bearbeiteten `$$`-Block keine Markdown-Formatierung mehr (`*` blieb versteckt + kursiv; `editedMath` in `blocks.ts`)
 - 0.1.22: Dezimalkomma in Formeln ohne Abstand (`0,3` statt `0, 3`; nur zwischen zwei Ziffern, nur in der Darstellung: `decimal` in `renderMath`, `math.ts`)
 - 0.1.23: Dateiliste bleibt, wenn der Vault kurz nicht lesbar ist (#27; `scanFailed`/`retryIfUnreadable`, auch Vault-Pfad über Symlink); Mermaid-Diagramme als Schalter (#26)
+- Noch ohne Release: Security-Audit behoben (siehe „Security-Regeln“): Git-Ziel braucht Zustimmung, präparierte Vaults führen nichts aus, versteckter Text wird nicht mitkopiert, Themes ohne Webadressen

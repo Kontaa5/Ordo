@@ -85,7 +85,8 @@ Entwicklung: [docs/Entwicklung.md](docs/Entwicklung.md)
 - **Verbindungen ins Internet** gibt es nur in diesen Fällen:
   - beim Öffnen einer Notiz, die Bilder aus dem Web verlinkt (der jeweilige Server sieht deine IP-Adresse),
   - wenn du die Theme-Liste unter Einstellungen › Darstellung öffnest (lädt von GitHub),
-  - Git-Backup zu dem Server, den du selbst einträgst.
+  - Git-Backup zu dem Server, den du selbst einträgst oder erlaubst (bringt ein Vault eine Adresse mit, fragt Ordo vorher).
+- Themes und Snippets können keine Adressen im Web aufrufen.
 - Fotos, die du einfügst, verlieren ihren GPS-Standort.
 - **Buy Me a Coffee:** Der Knopf öffnet die Seite im Browser; dort gelten deren Datenschutzregeln.
 
@@ -101,4 +102,4 @@ MIT – siehe [LICENSE](LICENSE). Ohne Gewährleistung und Haftung. Eingebaute O
 
 Offenlegung gemäß § 25 MedienG: Gabriel Suntinger, Villach (Österreich). Privates, nicht kommerzielles Open-Source-Projekt. Kontakt: [GitHub-Issues](https://github.com/Kontaa5/Ordo/issues).
 
-Ordo ist ein privates Projekt ohne Verbindung zu Apple. Apple, macOS, iPhone und iCloud sind Marken von Apple Inc.
+Ordo ist ein privates Projekt ohne Verbindung zu Apple. Apple, macOS, iPhone und iCloud sind Marken von Apple Inc. Obsidian ist eine Marke von Dynalist Inc.; Ordo ist damit nur kompatibel und steht in keiner Verbindung dazu.
