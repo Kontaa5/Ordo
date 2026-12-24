@@ -71,7 +71,7 @@ final class GitSync {
 
     /// On every call: nothing from a repository *inside* the vault may run. Git reads the settings of nested
     /// repositories (`Folder/.git/config`), and some of them name a command (`core.fsmonitor`, filters).
-    nonisolated private static let safety = ["-c", "core.fsmonitor=false", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all"]
+    nonisolated private static let safety = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all"]
 
     private func git(_ args: [String], workTree: Bool = true) async -> Result {
         let gitDir = self.gitDir.path, root = self.root.path, protocols = localRemote ? "https:ssh:file" : "https:ssh"
@@ -114,12 +114,23 @@ final class GitSync {
     /// (`--upload-pack=…` runs a command) or a transport helper (`ext::…`).
     nonisolated static func isValidRemote(_ remote: String) -> Bool {
         let r = remote.trimmingCharacters(in: .whitespaces)
-        guard !r.isEmpty, !r.hasPrefix("-"), !r.contains("::"),
+        guard !r.isEmpty, r.count <= 300, !r.hasPrefix("-"), !r.contains("::"),
               r.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil else { return false }
         // git decodes file://…%20… itself: only plain paths, so what was checked is what git uses
         if r.hasPrefix("file://") { return r.hasPrefix("file:///") && !r.contains("%") }
-        if r.hasPrefix("https://") || r.hasPrefix("ssh://") || r.hasPrefix("/") { return true }
+        if r.hasPrefix("/") { return true }
+        if r.hasPrefix("https://") || r.hasPrefix("ssh://") { return host(r) != nil }
         return r.range(of: #"^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+$"#, options: .regularExpression) != nil
+    }
+
+    /// The server the notes would go to. `https://github.com%2Fme…@evil.example/x.git` leads to evil.example,
+    /// so anything unusual before the first `/` has none.
+    nonisolated static func host(_ remote: String) -> String? {
+        let r = remote.trimmingCharacters(in: .whitespaces)
+        guard localPath(r) == nil, let m = r.contains("://")
+            ? r.firstMatch(of: /^(?:https|ssh):\/\/(?:[A-Za-z0-9._~:-]+@)?([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]*)?(?:\/|$)/)
+            : r.firstMatch(of: /^[A-Za-z0-9._-]+@([A-Za-z0-9.-]+):/) else { return nil }
+        return String(m.1)
     }
 
     /// The folder of a local remote (`/Volumes/USB/x.git`, `file:///…`), nil for a server.
@@ -131,7 +142,7 @@ final class GitSync {
     /// A repository that lies in the vault came with the vault – and pushing to a local repository
     /// runs commands from its settings and hooks. Never a target.
     nonisolated static func liesInVault(_ remote: String, root: URL) -> Bool {
-        localPath(remote).map { FolderRules.isInside(URL(fileURLWithPath: $0), root: root) } ?? false
+        localPath(remote).map { let u = URL(fileURLWithPath: $0); return FolderRules.isInside(u, root: root) || FolderRules.isInsideByIdentity(u, root: root) } ?? false
     }
 
     // MARK: which remote may be used
@@ -197,8 +208,25 @@ final class GitSync {
         try? lines.write(to: file, atomically: true, encoding: .utf8)
     }
 
+    /// git reads these files itself. As a pipe (from someone else's vault) they would block it forever.
+    nonisolated static func blockingFile(_ root: URL) -> String? {
+        guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.fileResourceTypeKey], options: [], errorHandler: { _, _ in true }) else { return nil }
+        for case let u as URL in en {
+            let type = (try? u.resourceValues(forKeys: [.fileResourceTypeKey]))?.fileResourceType
+            guard type != .regular, type != .directory, type != .symbolicLink else { continue }
+            let parts = u.pathComponents.dropFirst(root.pathComponents.count).map { $0.lowercased() }
+            if parts.contains(".git") || [".gitignore", ".gitattributes", ".gitmodules"].contains(parts.last ?? "") { return u.lastPathComponent }
+        }
+        return nil
+    }
+    private func pipe() async -> String? {
+        let root = self.root
+        return await Task.detached(priority: .utility) { Self.blockingFile(root) }.value.map { "„\($0)“ ist keine normale Datei – bitte aus dem Vault entfernen." }
+    }
+
     /// `git add` without ever entering a nested repository.
     private func stageAll(except missing: [String] = []) async -> Result {
+        if let bad = await pipe() { return Result(code: -1, out: "", err: bad) }
         await dropNestedRepositories()
         let r = await git(["add", "-A", "--", "."] + missing.map { ":(exclude,literal)" + $0 })
         await dropNestedRepositories()   // new ones were just added as links
@@ -248,6 +276,7 @@ final class GitSync {
     // MARK: status
 
     func refreshStatus() async {
+        if let bad = await pipe() { set(.error, bad); return }
         let st = await git(["status", "--porcelain", "--ignore-submodules=all"])
         uncommitted = st.ok ? st.out.split(separator: "\n").count : 0
         // commits not on the server yet (before the first push: all of them)
@@ -425,7 +454,8 @@ final class GitSync {
         busy = true; defer { busy = false }
         set(.working, "Holen …")
         // commit local work first so the merge has something to work with
-        _ = await stageAll()
+        let staged = await stageAll()
+        guard staged.ok else { set(.error, Self.explain(staged.err)); return false }
         if !(await git(["diff", "--cached", "--quiet"])).ok {
             let first = !(await git(["rev-parse", "--verify", "-q", "HEAD"])).ok
             _ = await git(["commit", "-q", "-m", first ? "Ordo: erste Sicherung" : "Ordo: vor dem Holen gesichert"])

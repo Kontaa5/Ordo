@@ -98,6 +98,18 @@ enum FolderRules {
         return real == base || real.hasPrefix(base.hasSuffix("/") ? base : base + "/")
     }
 
+    /// The same by the folders' identity – also for other spellings (`/System/Volumes/Data/Users/…`, upper/lower case).
+    static func isInsideByIdentity(_ url: URL, root: URL) -> Bool {
+        var r = stat(), s = stat()
+        guard stat(realPath(root), &r) == 0 else { return false }
+        var path = realPath(url)
+        while path.count > 1 {
+            if stat(path, &s) == 0, s.st_dev == r.st_dev, s.st_ino == r.st_ino { return true }
+            path = (path as NSString).deletingLastPathComponent
+        }
+        return false
+    }
+
     /// Like `isInside`, and also not in a hidden folder of the vault (a link `Bild.png → .obsidian/…`).
     static func isVisible(_ url: URL, root: URL) -> Bool {
         let base = realPath(root), real = realPath(url)

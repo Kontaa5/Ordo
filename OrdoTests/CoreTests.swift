@@ -439,6 +439,32 @@ final class ForeignVaultTests: XCTestCase {
         XCTAssertEqual(Set(store.notes.keys), ["Note.md"])
     }
 
+    func testPipesNeverBlockWritingOrGit() async throws {
+        let done = expectation(description: "write"), pipe = vault.appendingPathComponent(".ordo/state.json")
+        XCTAssertEqual(mkfifo(pipe.path, 0o600), 0)
+        Thread.detachNewThread { VaultStore.coordinatedWrite(Data("x".utf8), to: pipe); done.fulfill() }
+        await fulfillment(of: [done], timeout: 5)
+        XCTAssertNil(GitSync.blockingFile(vault))
+        XCTAssertEqual(mkfifo(vault.appendingPathComponent(".gitignore").path, 0o600), 0)
+        let g = GitSync(root: vault), git = expectation(description: "git")
+        _ = await g.prepare(remote: "")
+        Task { await g.commit(); await g.refreshStatus(); git.fulfill() }
+        await fulfillment(of: [git], timeout: 10)
+        XCTAssertEqual(g.state, .error)
+    }
+
+    func testServerIsShownHonestly() {
+        XCTAssertEqual(GitSync.host("git@github.com:Kontaa5/Ordo.git"), "github.com")
+        XCTAssertEqual(GitSync.host("https://user:tok-en@github.com/a/b.git"), "github.com")
+        XCTAssertEqual(GitSync.host("ssh://git@host:22/x.git"), "host")
+        for bad in ["https://github.com%2Fdu%2Fx.git%3Faa@evil.example/x.git", "https://github.com?x@evil.example/x.git", "https://a@b@evil.example/x", "https://", "/tmp/x.git"] {
+            XCTAssertNil(GitSync.host(bad), bad)
+        }
+        XCTAssertFalse(GitSync.isValidRemote("https://github.com%2Fdu@evil.example/x.git"))
+        XCTAssertFalse(GitSync.isValidRemote("https://github.com/" + String(repeating: "a", count: 300)))
+        XCTAssertTrue(GitSync.liesInVault("/System/Volumes/Data" + vault.path + "/x.git", root: vault) || !fm.fileExists(atPath: "/System/Volumes/Data" + vault.path))
+    }
+
     func testLongBracketLineIsFast() {
         let t = Date()
         _ = MarkdownParsing.parse(String(repeating: "[", count: 60_000))

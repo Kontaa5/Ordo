@@ -978,6 +978,8 @@ final class VaultStore {
     }
 
     nonisolated static func coordinatedRead(_ url: URL) -> Data? {
+        var st = stat()
+        guard stat(url.path, &st) != 0 || isRegularFile(url) else { return nil }
         var result: Data?
         var err: NSError?
         NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [.withoutChanges], error: &err) { u in
@@ -992,6 +994,8 @@ final class VaultStore {
     /// cause of iCloud once putting the wrong text into two notes. A save cut off by a crash is caught
     /// by the fingerprints and the local git backup.
     nonisolated static func coordinatedWrite(_ data: Data, to url: URL) {
+        var st = stat()
+        guard stat(url.path, &st) != 0 || isRegularFile(url) else { return }   // a pipe would block forever (already in the coordinator)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         var err: NSError?
         NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: [], error: &err) { u in

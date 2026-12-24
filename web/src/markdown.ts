@@ -11,7 +11,7 @@ import { COL_START, COL_END, splitColumns } from './columns';
 import { mathPlugin } from './math';
 import { highlightToHTML } from './app/editor/code';
 import { ICONS } from './app/icons';
-import { own, stamp, unstamp } from './trust';
+import { newStamp, own, stamp, unstamp } from './trust';
 
 let currentPath = '';
 
@@ -186,16 +186,16 @@ md.core.ruler.after('inline', 'pagebreaks', (state: StateCore) => {
 });
 
 // ---------- %%columns%% … %%column%% … %%/columns%% (invisible markers in Obsidian) ----------
-const noColumnEnd = new WeakMap<object, { endLine: number; from: number }>();
+const noColumnEnd = new WeakMap<object, Map<number, number>>();   // note → end of the block → first line without an end marker
 md.block.ruler.before('paragraph', 'ordo_columns', (state, startLine, endLine, silent) => {
   const lineText = (l: number) => state.src.slice(state.bMarks[l] + state.tShift[l], state.eMarks[l]);
   if (state.sCount[startLine] - state.blkIndent >= 4 || !COL_START.test(lineText(startLine))) return false;
   // no end marker below (found out by an earlier %%columns%% line): don't search the rest of the note again and again
-  const open = noColumnEnd.get(state.bMarks);
-  if (open && open.endLine === endLine && startLine >= open.from) return false;
+  const open = noColumnEnd.get(state.bMarks) ?? new Map<number, number>();
+  if (startLine >= (open.get(endLine) ?? Infinity)) return false;
   let end = startLine + 1;
   while (end < endLine && !COL_END.test(lineText(end))) end++;
-  if (end >= endLine) { noColumnEnd.set(state.bMarks, { endLine, from: startLine }); return false; }   // no end marker: plain text
+  if (end >= endLine) { noColumnEnd.set(state.bMarks, open.set(endLine, startLine)); return false; }   // no end marker: plain text
   if (silent) return true;
   const block = Array.from({ length: end - startLine + 1 }, (_, i) => state.src.slice(state.bMarks[startLine + i], state.eMarks[startLine + i])).join('\n');
   // each part rendered on its own; afterwards its blocks get their real line numbers (click → line)
@@ -239,7 +239,7 @@ md.renderer.rules.link_open = (tokens: Token[], idx, opts, env, self) => {
   } else {
     t.attrSet('class', 'internal-link');
     let target = href; try { target = decodeURIComponent(href); } catch { /* keep raw */ }
-    t.attrSet('data-href', stamp(target));
+    t.attrs!.unshift(['data-href', stamp(target)]);   // first: see trust.ts
     t.attrs = (t.attrs ?? []).filter(([k]) => k !== 'href');
   }
   return defaultLinkOpen(tokens, idx, opts, env, self);
@@ -300,7 +300,9 @@ export function render(text: string, opts: RenderOpts): string {
   const { fm, body, lines } = splitFrontmatter(text);
   // keep line numbers aligned with the source by padding the stripped frontmatter
   const html = md.render('\n'.repeat(lines) + body);
-  return sanitize((fm && opts.showProperties !== false ? renderProperties(fm) : '') + html);
+  const safe = sanitize((fm && opts.showProperties !== false ? renderProperties(fm) : '') + html);
+  newStamp();
+  return safe;
 }
 
 // Notes may contain raw HTML (Obsidian does too), but a note must never run code in
@@ -321,8 +323,8 @@ DOMPurify.addHook('afterSanitizeAttributes', node => {
   if (st && st.position && !/^(static|relative)$/i.test(st.position)) st.removeProperty('position');   // also var(--x)
 });
 // data-path, data-href … only as Ordo wrote them (see trust.ts)
-DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
-  const v = unstamp(data.attrName, data.attrValue);
+DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
+  const v = unstamp(node, data.attrName, data.attrValue);
   if (v === null) data.keepAttr = false;
   else if (v !== undefined) data.attrValue = v;
 });

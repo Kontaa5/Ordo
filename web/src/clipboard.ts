@@ -146,18 +146,38 @@ export function pasteText(plain: string, html: string, insideCode: boolean): str
   } catch { return text; }
 }
 
-/** The selected part of the page, without what the reader can't see: raw HTML in a note may hide text
- *  (display:none …) that would otherwise come along unnoticed, e.g. a command between two harmless ones. */
+const alpha = (color: string) => +(/(?:^rgba\(.*,|\/)\s*([\d.]+)\)$/.exec(color)?.[1] ?? 1);
+
+/** Text nobody can see: switched off, transparent, tiny, cut off or outside the page. */
+function isHidden(el: Element, page?: Element | null): boolean {
+  const s = getComputedStyle(el);
+  if (s.display === 'none' || s.visibility !== 'visible' || +s.opacity < 0.15) return true;
+  if (el.matches('details:not([open]) > :not(summary:first-of-type)')) return true;
+  if (!el.textContent?.trim() || s.display === 'contents') return false;
+  if (alpha(s.color) < 0.15 || alpha(s.webkitTextFillColor) < 0.15 || parseFloat(s.fontSize) < 4 || parseFloat(s.textIndent) < -50) return true;
+  if (s.clipPath !== 'none' || s.clip !== 'auto' || (s.maskImage || 'none') !== 'none') return true;
+  const r = el.getBoundingClientRect();
+  if (s.display !== 'inline' && (r.width < 4 || r.height < 6)) return true;
+  if (!page) return false;
+  const p = page.getBoundingClientRect();
+  return r.right <= p.left || r.bottom + page.scrollTop <= p.top;
+}
+
+/** The selected part of the page, without what the reader can't see: a note may hide text
+ *  (display:none, a folded box …) that would otherwise come along unnoticed, e.g. a command between two harmless ones. */
 export function selectedContent(sel: Selection): HTMLElement {
   const div = document.createElement('div');
   for (let i = 0; i < sel.rangeCount; i++) {
     const range = sel.getRangeAt(i), at = range.commonAncestorContainer;
     const top = at instanceof Element ? at : at.parentElement;
-    const hidden = [...top?.querySelectorAll<HTMLElement>('[style], [hidden]') ?? []].filter(el => {
-      if (el.closest('.katex') || !range.intersectsNode(el)) return false;
-      const s = getComputedStyle(el), r = el.getBoundingClientRect();
-      return s.display === 'none' || s.visibility !== 'visible' || +s.opacity < 0.1 || parseFloat(s.fontSize) < 2 || (!!el.textContent?.trim() && s.display !== 'inline' && (r.width < 2 || r.height < 2));
-    });
+    const hidden: Element[] = [], page = top?.closest('.markdown-preview-view');
+    const walk = (el: Element) => {
+      for (const c of el.children) {
+        if (!range.intersectsNode(c) || c.matches('[data-tex], style')) continue;   // formulas: KaTeX hides its own copy of the text
+        if (isHidden(c, page)) hidden.push(c); else walk(c);
+      }
+    };
+    if (top) walk(top);
     hidden.forEach(el => el.setAttribute('data-ordo-hidden', ''));
     div.appendChild(range.cloneContents());
     hidden.forEach(el => el.removeAttribute('data-ordo-hidden'));

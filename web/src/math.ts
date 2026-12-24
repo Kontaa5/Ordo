@@ -94,7 +94,7 @@ function blockMath(state: StateBlock, startLine: number, endLine: number, silent
   }
   if (silent) return true;
   const tok = state.push('html_block', '', 0);
-  tok.content = own(renderMath(tex.trim(), true, align)).replace('<div ', `<div data-line="${startLine}" `) + '\n';
+  tok.content = own(renderMath(tex.trim(), true, align).replace('<div ', `<div data-line="${startLine}" `)) + '\n';
   tok.map = [startLine, line + 1];
   state.line = line + 1;
   return true;

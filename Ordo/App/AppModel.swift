@@ -136,11 +136,13 @@ final class AppModel {
         #if DEBUG
         if let answer = ProcessInfo.processInfo.environment["ORDO_DEBUG_GIT_CONSENT"] { NSLog("DBG consent %@", remote); return answer == "yes" }
         #endif
+        // a repository on this Mac or a disk can run commands when something is pushed: only if typed in by the user
+        guard let host = GitSync.host(remote), GitSync.isValidRemote(remote) else { return false }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = L("Dieser Vault will deine Notizen hochladen", "This vault wants to upload your notes")
-        alert.informativeText = L("Ziel: \(remote.prefix(300))\n\nDie Adresse steht in den Einstellungen des Vaults. Erlaube sie nur, wenn du sie selbst eingetragen hast – sonst bekommt jemand Fremder alle Notizen aus diesem Ordner.",
-                                  "Target: \(remote.prefix(300))\n\nThe address is stored in the vault's settings. Only allow it if you entered it yourself – otherwise a stranger gets every note in this folder.")
+        alert.informativeText = L("Server: \(host)\nZiel: \(remote)\n\nDie Adresse steht in den Einstellungen des Vaults. Erlaube sie nur, wenn du sie selbst eingetragen hast – sonst bekommt jemand Fremder alle Notizen aus diesem Ordner.",
+                                  "Server: \(host)\nTarget: \(remote)\n\nThe address is stored in the vault's settings. Only allow it if you entered it yourself – otherwise a stranger gets every note in this folder.")
         alert.addButton(withTitle: L("Nicht erlauben", "Don't allow"))
         alert.addButton(withTitle: L("Erlauben", "Allow"))
         return alert.runModal() == .alertSecondButtonReturn

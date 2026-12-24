@@ -2,11 +2,25 @@
 // away: [data-path*="Bewerbung"] { background: url(https://…/hit) } tells a server which notes exist.
 // So web addresses in them are switched off; pictures inside the CSS (data:) and all other rules keep working.
 
-const HEX: Record<string, string> = { h: '[46]8', t: '[57]4', p: '[57]0', s: '[57]3', ':': '3a' };
-// what may stand between two characters and still give the same address: escaped line break / tab (also as \9, \a, \d)
-const GAP = String.raw`(?:\\(?:\r\n|[\n\r\f])|\\0{0,5}[9ad](?![0-9a-f])\s?|\t)*`;
-// a character as itself, as \h or as \68
-const ch = (c: string) => `(?:\\\\?${c}|\\\\0{0,4}${HEX[c]}(?![0-9a-f])\\s?|\\\\0{0,4}${HEX[c]}\\s)`;
-const WEB = new RegExp(['h', 't', 't', 'p'].map(ch).join(GAP) + GAP + `(?:${ch('s')})?` + GAP + ch(':') + String.raw`(?!//www\.w3\.org/)`, 'gi');
+/** Each character as the browser will read it (\68 → h; line breaks and tabs vanish from addresses), with its place in the CSS. */
+function decode(css: string) {
+  let text = '';
+  const from: number[] = [], to: number[] = [];
+  const re = /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\r\n\f])?|\r\n|[\r\n\f]|([^]))|[^]/giy;
+  for (let m = re.exec(css); m; m = re.exec(css)) {
+    const c = m[1] ? String.fromCharCode(Math.min(parseInt(m[1], 16), 0xffff)) : m[2] ?? (m[0].length > 1 ? '' : m[0]);
+    if (!c || /[\t\r\n\f]/.test(c)) continue;
+    text += c; from.push(m.index); to.push(re.lastIndex);
+  }
+  return { text, from, to };
+}
 
-export const withoutWebAddresses = (css: string) => css.replace(WEB, 'blocked:');
+export function withoutWebAddresses(css: string): string {
+  const { text, from, to } = decode(css);
+  let out = '', at = 0;
+  for (const m of text.matchAll(/https?:(?!\/\/www\.w3\.org\/)/gi)) {   // w3.org: only the name of the SVG format
+    out += css.slice(at, from[m.index]) + 'blocked:';
+    at = to[m.index + m[0].length - 1];
+  }
+  return out + css.slice(at);
+}
