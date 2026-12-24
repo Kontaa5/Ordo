@@ -108,15 +108,42 @@ final class AppModel {
     func startGit() {
         gitTask?.cancel(); gitTask = nil; gitCheck?.cancel(); git = nil
         guard let store = vault, store.settings.gitEnabled, GitSync.gitAvailable() else { pushGitStatus(); return }
-        let g = GitSync(root: store.root)
+        let g = GitSync(root: store.root), remote = store.settings.gitRemote
+        switch GitSync.consent(remote, root: store.root) {
+        case .allowed: break
+        case .denied: pushGitStatus(); return
+        case .unknown:
+            gitTask = Task { [weak self] in
+                let known = await g.usedBefore(remote)
+                guard !Task.isCancelled, let self, self.vault === store, store.settings.gitRemote == remote else { return }
+                GitSync.setConsent(known || self.askForRemote(remote), remote, root: store.root)
+                self.startGit()
+            }
+            return
+        }
         git = g
         g.onChange = { [weak self] in self?.pushGitStatus() }
         g.checkChanged = { [weak store] path, old in store?.flagIfForeign(path, old: old) }
         gitTask = Task {
-            guard await g.prepare(remote: store.settings.gitRemote) else { return }
+            guard await g.prepare(remote: remote) else { return }
             if store.settings.gitDailyUpload { await g.dailyUploadIfDue() }
             await g.refreshStatus()
         }
+    }
+
+    /// The vault brought a backup target this Mac doesn't know: only the user can allow it.
+    private func askForRemote(_ remote: String) -> Bool {
+        #if DEBUG
+        if let answer = ProcessInfo.processInfo.environment["ORDO_DEBUG_GIT_CONSENT"] { NSLog("DBG consent %@", remote); return answer == "yes" }
+        #endif
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L("Dieser Vault will deine Notizen hochladen", "This vault wants to upload your notes")
+        alert.informativeText = L("Ziel: \(remote.prefix(300))\n\nDie Adresse steht in den Einstellungen des Vaults. Erlaube sie nur, wenn du sie selbst eingetragen hast – sonst bekommt jemand Fremder alle Notizen aus diesem Ordner.",
+                                  "Target: \(remote.prefix(300))\n\nThe address is stored in the vault's settings. Only allow it if you entered it yourself – otherwise a stranger gets every note in this folder.")
+        alert.addButton(withTitle: L("Nicht erlauben", "Don't allow"))
+        alert.addButton(withTitle: L("Erlauben", "Allow"))
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     @ObservationIgnored private var gitCheck: Task<Void, Never>?
@@ -212,12 +239,17 @@ final class AppModel {
             "path": v.root.path,
             "importedFromObsidian": v.importedFromObsidian,
             "isObsidianVault": ObsidianImport.isObsidianVault(v.root),
-            "isDemo": FileManager.default.fileExists(atPath: Self.demoMarker(v.root).path),
+            "isDemo": Self.isDemo(v.root),
         ]
     }
 
     /// `tools/demo/make_vault.py` leaves this file so the app can offer "enough seen".
-    static func demoMarker(_ root: URL) -> URL { root.appendingPathComponent(".ordo/demo") }
+    static func demoMarker(_ root: URL) -> URL { FolderRules.ownFolder(root, ".ordo").appendingPathComponent("demo") }
+    /// A plain file inside the vault – not a folder, not something behind a symlink.
+    static func isDemo(_ root: URL) -> Bool {
+        let marker = demoMarker(root)
+        return FolderRules.isInside(marker, root: root) && VaultStore.isRegularFile(marker)
+    }
 
     /// Ends the demo: `keep` turns it into a normal vault, otherwise the whole folder
     /// goes to the system trash (removed only if there is none) and the picker shows.
@@ -225,7 +257,7 @@ final class AppModel {
         guard let v = vault else { return }
         let root = v.root
         // only a vault that really is the demo – never on the web page's word alone
-        guard FileManager.default.fileExists(atPath: Self.demoMarker(root).path) else { throw HostError(message: "Das ist kein Demo-Vault.") }
+        guard Self.isDemo(root) else { throw HostError(message: "Das ist kein Demo-Vault.") }
         if keep { try? FileManager.default.removeItem(at: Self.demoMarker(root)); return }
         closeVault(notify: false)
         if let rec = VaultAccess.recent.first(where: { $0.path == root.path }) { VaultAccess.forget(rec) }

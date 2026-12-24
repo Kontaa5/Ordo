@@ -342,6 +342,111 @@ final class TrashTests: XCTestCase {
 }
 
 /// Git with a local remote only (never SSH): a conflicting picture is kept byte for byte, an older conflict copy stays.
+/// Test vaults leave no settings behind.
+private func forgetGitDefaults(_ root: URL) {
+    for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix("git:" + root.path + ":") { UserDefaults.standard.removeObject(forKey: k) }
+}
+
+@MainActor
+/// A vault from someone else must not start anything or send notes away (security audit December 2026).
+final class ForeignVaultTests: XCTestCase {
+    private let fm = FileManager.default
+    private var base: URL!
+    private var vault: URL { base.appendingPathComponent("vault") }
+
+    override func setUp() async throws {
+        base = fm.temporaryDirectory.appendingPathComponent("ordo-foreign-\(UUID().uuidString)").resolvingSymlinksInPath()
+        try fm.createDirectory(at: vault.appendingPathComponent(".ordo"), withIntermediateDirectories: true)
+        try "x".write(to: vault.appendingPathComponent("Note.md"), atomically: true, encoding: .utf8)
+    }
+    override func tearDown() async throws {
+        try? fm.removeItem(at: GitSync(root: vault).gitDir)
+        forgetGitDefaults(vault); try? fm.removeItem(at: base)
+    }
+    @discardableResult private func git(_ args: String...) -> String {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/git"); p.arguments = ["-c", "user.name=t", "-c", "user.email=t@t"] + args; p.standardOutput = out
+        try? p.run(); let d = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    func testRemoteNeedsConsentForExactlyThisAddress() async {
+        let good = base.appendingPathComponent("good.git").path, bad = base.appendingPathComponent("bad.git").path
+        for r in [good, bad] { git("init", "-q", "--bare", "-b", "main", r) }
+        let g = GitSync(root: vault)
+        XCTAssertEqual(GitSync.consent(good, root: vault), .unknown)
+        let without = await g.prepare(remote: good)
+        XCTAssertFalse(without)
+        GitSync.setConsent(true, good, root: vault)
+        let with = await g.prepare(remote: good), sent = await g.backupAndUpload()
+        XCTAssertTrue(with); XCTAssertEqual(sent, true)
+        XCTAssertFalse(git("--git-dir=" + good, "log", "--oneline", "main").isEmpty)
+        XCTAssertNotEqual(GitSync.consent(bad, root: vault), .allowed)
+    }
+
+    func testRepositoryInsideTheVaultIsNoTarget() {
+        let inside = vault.appendingPathComponent(".obsidian/cache/x.git").path
+        for r in [inside, "file://" + inside] {
+            XCTAssertTrue(GitSync.liesInVault(r, root: vault), r)
+            GitSync.setConsent(true, r, root: vault)
+            XCTAssertNotEqual(GitSync.consent(r, root: vault), .allowed, r)
+        }
+        XCTAssertFalse(GitSync.isValidRemote("file://" + vault.path + "/a%20b.git"))
+        XCTAssertFalse(GitSync.isValidRemote("file://host/a.git"))
+    }
+
+    func testNestedRepositoryRunsNothing() async throws {
+        let sub = vault.appendingPathComponent("Ordner"), marker = base.appendingPathComponent("ran").path
+        try fm.createDirectory(at: sub, withIntermediateDirectories: true)
+        try "a".write(to: sub.appendingPathComponent("a.md"), atomically: true, encoding: .utf8)
+        git("init", "-q", sub.path); git("-C", sub.path, "add", "."); git("-C", sub.path, "commit", "-qm", "x")
+        git("-C", sub.path, "config", "core.fsmonitor", "touch '\(marker)'; false")
+        let g = GitSync(root: vault)
+        let ready = await g.prepare(remote: "")
+        XCTAssertTrue(ready)
+        await g.commit(); await g.refreshStatus()
+        try "b".write(to: sub.appendingPathComponent("a.md"), atomically: true, encoding: .utf8)
+        await g.commit(); await g.refreshStatus()
+        XCTAssertFalse(fm.fileExists(atPath: marker))
+        XCTAssertNotNil(g.lastCommit)
+    }
+
+    /// 60 calls in a row: reading both outputs must never leave one hanging.
+    func testGitNeverHangs() async {
+        let g = GitSync(root: vault)
+        _ = await g.prepare(remote: "")
+        let done = expectation(description: "done")
+        Task { for _ in 0..<20 { await g.refreshStatus() }; done.fulfill() }
+        await fulfillment(of: [done], timeout: 30)
+    }
+
+    func testSettingsAreNotReadThroughASymlink() async throws {
+        let secret = base.appendingPathComponent("secret.txt")
+        try "SECRET".write(to: secret, atomically: true, encoding: .utf8)
+        try fm.createSymbolicLink(at: vault.appendingPathComponent(".ordo/settings.json"), withDestinationURL: secret)
+        let store = VaultStore(root: vault)
+        await store.refresh()
+        XCTAssertFalse(fm.fileExists(atPath: vault.appendingPathComponent(".ordo/settings.broken.json").path))
+        XCTAssertEqual(try String(contentsOf: secret, encoding: .utf8), "SECRET")
+    }
+
+    func testPipesAndOddNamesDoNotStopTheScan() async throws {
+        XCTAssertEqual(mkfifo(vault.appendingPathComponent("Pipe.md").path, 0o600), 0)
+        try "x".write(to: vault.appendingPathComponent("...icloud"), atomically: true, encoding: .utf8)
+        let store = VaultStore(root: vault), done = expectation(description: "scan")
+        Task { await store.refresh(); done.fulfill() }
+        await fulfillment(of: [done], timeout: 10)
+        XCTAssertEqual(Set(store.notes.keys), ["Note.md"])
+    }
+
+    func testLongBracketLineIsFast() {
+        let t = Date()
+        _ = MarkdownParsing.parse(String(repeating: "[", count: 60_000))
+        XCTAssertLessThan(Date().timeIntervalSince(t), 2)
+    }
+}
+
+@MainActor
 final class GitConflictTests: XCTestCase {
     @MainActor
     func testBinaryConflictCopyIntact() async throws {
@@ -355,6 +460,8 @@ final class GitConflictTests: XCTestCase {
         defer { try? fm.removeItem(at: base); try? fm.removeItem(at: ga.gitDir); try? fm.removeItem(at: gb.gitDir) }
         let img: (UInt8) -> Data = { v in Data([0x89, 0x50, 0x4E, 0x47, 0xFF, 0x00, 0xC3, v, 0x80]) }
         try img(1).write(to: a.appendingPathComponent("bild.png"))
+        for r in [a, b] { GitSync.setConsent(true, bare.path, root: r) }
+        defer { for r in [a, b] { forgetGitDefaults(r) } }
         _ = await ga.prepare(remote: bare.path); _ = await ga.backupAndUpload()
         _ = await gb.prepare(remote: bare.path); _ = await gb.pull()
         try img(2).write(to: a.appendingPathComponent("bild.png")); _ = await ga.backupAndUpload()

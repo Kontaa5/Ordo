@@ -66,24 +66,43 @@ final class GitSync {
         do { try p.run(); p.waitUntilExit(); return p.terminationStatus == 0 } catch { return false }
     }
 
+    /// A remote in a folder on this Mac (USB disk …) – only after the user allowed exactly that address.
+    private var localRemote = false
+
+    /// On every call: nothing from a repository *inside* the vault may run. Git reads the settings of nested
+    /// repositories (`Folder/.git/config`), and some of them name a command (`core.fsmonitor`, filters).
+    nonisolated private static let safety = ["-c", "core.fsmonitor=false", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all"]
+
     private func git(_ args: [String], workTree: Bool = true) async -> Result {
-        let gitDir = self.gitDir.path, root = self.root.path
+        let gitDir = self.gitDir.path, root = self.root.path, protocols = localRemote ? "https:ssh:file" : "https:ssh"
         return await Task.detached(priority: .utility) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-            p.arguments = ["--git-dir=\(gitDir)"] + (workTree ? ["--work-tree=\(root)"] : []) + args
+            p.arguments = Self.safety + ["--git-dir=\(gitDir)"] + (workTree ? ["--work-tree=\(root)"] : []) + args
             p.currentDirectoryURL = URL(fileURLWithPath: root)
             var env = ProcessInfo.processInfo.environment
             env["GIT_TERMINAL_PROMPT"] = "0"          // never hang waiting for a password
             env["GIT_SSH_COMMAND"] = env["GIT_SSH_COMMAND"] ?? "ssh -o BatchMode=yes -o ConnectTimeout=15"
+            env["GIT_ALLOW_PROTOCOL"] = protocols
             p.environment = env
             let out = Pipe(), err = Pipe()
             p.standardOutput = out; p.standardError = err
             do { try p.run() } catch { return Result(code: -1, out: "", err: error.localizedDescription) }
-            let o = out.fileHandleForReading.readDataToEndOfFile(), e = err.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
+            let (o, e) = Self.finish(p, out, err)
             return Result(code: p.terminationStatus, out: String(decoding: o, as: UTF8.self), err: String(decoding: e, as: UTF8.self), data: o)
         }.value
+    }
+
+    /// Reads both outputs at once (many warnings would otherwise fill one pipe and block git forever) and waits for the end.
+    /// Not async on purpose: `waitUntilExit` must run on the thread that started git – after an `await` it may wait forever.
+    nonisolated private static func finish(_ p: Process, _ out: Pipe, _ err: Pipe) -> (Data, Data) {
+        final class Box: @unchecked Sendable { var data = Data() }
+        let e = Box(), done = DispatchSemaphore(value: 0), handle = err.fileHandleForReading
+        Thread.detachNewThread { e.data = handle.readDataToEndOfFile(); done.signal() }
+        let o = out.fileHandleForReading.readDataToEndOfFile()
+        done.wait()
+        p.waitUntilExit()
+        return (o, e.data)
     }
 
     private func set(_ s: State, _ msg: String = "") { state = s; message = msg; onChange?() }
@@ -97,30 +116,106 @@ final class GitSync {
         let r = remote.trimmingCharacters(in: .whitespaces)
         guard !r.isEmpty, !r.hasPrefix("-"), !r.contains("::"),
               r.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil else { return false }
-        if r.hasPrefix("https://") || r.hasPrefix("ssh://") || r.hasPrefix("file://") || r.hasPrefix("/") { return true }
+        // git decodes file://…%20… itself: only plain paths, so what was checked is what git uses
+        if r.hasPrefix("file://") { return r.hasPrefix("file:///") && !r.contains("%") }
+        if r.hasPrefix("https://") || r.hasPrefix("ssh://") || r.hasPrefix("/") { return true }
         return r.range(of: #"^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+$"#, options: .regularExpression) != nil
     }
 
-    /// Creates the repository (outside iCloud) and points `origin` at the remote.
-    func prepare(remote: String) async -> Bool {
-        if !FileManager.default.fileExists(atPath: gitDir.appendingPathComponent("HEAD").path) {
-            try? FileManager.default.createDirectory(at: gitDir.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let r = await git(["init", "-b", "main"])
-            guard r.ok else { set(.error, r.err); return false }
-        }
-        // what never belongs into the history
-        let exclude = """
+    /// The folder of a local remote (`/Volumes/USB/x.git`, `file:///…`), nil for a server.
+    nonisolated static func localPath(_ remote: String) -> String? {
+        let r = remote.trimmingCharacters(in: .whitespaces)
+        return r.hasPrefix("file://") ? String(r.dropFirst(7)) : r.hasPrefix("/") ? r : nil
+    }
+
+    /// A repository that lies in the vault came with the vault – and pushing to a local repository
+    /// runs commands from its settings and hooks. Never a target.
+    nonisolated static func liesInVault(_ remote: String, root: URL) -> Bool {
+        localPath(remote).map { FolderRules.isInside(URL(fileURLWithPath: $0), root: root) } ?? false
+    }
+
+    // MARK: which remote may be used
+
+    /// The remote stands in the vault (`.ordo/settings.json`), so whoever made the vault could name their own
+    /// server – and Ordo would upload every note there. It only counts once the user allowed it on this Mac.
+    enum Consent: Equatable { case allowed, denied, unknown }
+
+    nonisolated private static func consentKey(_ root: URL, _ kind: String) -> String { "git:" + root.path + ":" + kind }
+
+    nonisolated static func consent(_ remote: String, root: URL) -> Consent {
+        let r = remote.trimmingCharacters(in: .whitespaces)
+        if r.isEmpty { return .allowed }   // only local backups, nothing leaves the Mac
+        if liesInVault(r, root: root) { return .denied }
+        if UserDefaults.standard.string(forKey: consentKey(root, "allowed")) == r { return .allowed }
+        if UserDefaults.standard.string(forKey: consentKey(root, "denied")) == r { return .denied }
+        return .unknown
+    }
+
+    nonisolated static func setConsent(_ allowed: Bool, _ remote: String, root: URL) {
+        let r = remote.trimmingCharacters(in: .whitespaces)
+        UserDefaults.standard.set(r, forKey: consentKey(root, allowed ? "allowed" : "denied"))
+        UserDefaults.standard.removeObject(forKey: consentKey(root, allowed ? "denied" : "allowed"))
+    }
+
+    nonisolated static func forgetDenial(root: URL) { UserDefaults.standard.removeObject(forKey: consentKey(root, "denied")) }
+
+    /// Set up with an older Ordo: this Mac has already uploaded to exactly this server.
+    func usedBefore(_ remote: String) async -> Bool {
+        guard Self.localPath(remote) == nil, lastPush != nil,
+              FileManager.default.fileExists(atPath: gitDir.appendingPathComponent("HEAD").path) else { return false }
+        let r = await git(["remote", "get-url", "origin"])
+        return r.ok && r.out.trimmingCharacters(in: .whitespacesAndNewlines) == remote.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// What never belongs into the history.
+    private static let excluded = """
         .DS_Store
         .*.icloud
         .trash/
         .ordo/state.json
+        .ordo/settings.broken.json
         .ordo/demo
         .obsidian/workspace*.json
         .obsidian/cache
 
         """
+
+    /// Folders in the vault that are git repositories of their own: git would only store a link to them and ask
+    /// *their* git for the status, with their settings. Ordo takes them out and leaves them alone.
+    private func dropNestedRepositories() async {
+        let list = await git(["ls-files", "-s", "-z"])
+        let links = Set(list.out.split(separator: "\0").filter { $0.hasPrefix("160000 ") }
+            .compactMap { $0.split(separator: "\t", maxSplits: 1).last.map(String.init) })
+        guard !links.isEmpty else { return }
+        let file = gitDir.appendingPathComponent("info/exclude")
+        var lines = (try? String(contentsOf: file, encoding: .utf8)) ?? Self.excluded
+        for path in links {
+            _ = await git(["update-index", "--force-remove", "--", path])
+            let line = "/" + path.map { "\\*?[".contains($0) ? "\\\($0)" : String($0) }.joined() + "/\n"
+            if path.rangeOfCharacter(from: .newlines) == nil, !lines.contains("\n" + line) { lines += line }
+        }
+        try? lines.write(to: file, atomically: true, encoding: .utf8)
+    }
+
+    /// `git add` without ever entering a nested repository.
+    private func stageAll(except missing: [String] = []) async -> Result {
+        await dropNestedRepositories()
+        let r = await git(["add", "-A", "--", "."] + missing.map { ":(exclude,literal)" + $0 })
+        await dropNestedRepositories()   // new ones were just added as links
+        return r
+    }
+
+    /// Creates the repository (outside iCloud) and points `origin` at the remote.
+    func prepare(remote: String) async -> Bool {
+        guard Self.consent(remote, root: root) == .allowed else { set(.error, "Dieses Ziel ist auf diesem Mac nicht erlaubt."); return false }
+        localRemote = Self.localPath(remote) != nil
+        if !FileManager.default.fileExists(atPath: gitDir.appendingPathComponent("HEAD").path) {
+            try? FileManager.default.createDirectory(at: gitDir.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let r = await git(["init", "-b", "main"])
+            guard r.ok else { set(.error, r.err); return false }
+        }
         try? FileManager.default.createDirectory(at: gitDir.appendingPathComponent("info"), withIntermediateDirectories: true)
-        try? exclude.write(to: gitDir.appendingPathComponent("info/exclude"), atomically: true, encoding: .utf8)
+        try? Self.excluded.write(to: gitDir.appendingPathComponent("info/exclude"), atomically: true, encoding: .utf8)
         // a pulled symlink (e.g. ".trash → ~/Documents") is checked out as a plain text file
         _ = await git(["config", "core.symlinks", "false"])
         // commits need a name; use the global git identity if there is one
@@ -142,6 +237,10 @@ final class GitSync {
     /// Can the remote be reached with the Mac's git login (SSH key / credential helper)?
     func test(remote: String) async -> (ok: Bool, message: String) {
         guard Self.isValidRemote(remote) else { return (false, "Ungültige Adresse – erlaubt sind https://…, git@host:… oder ssh://…") }
+        guard !Self.liesInVault(remote, root: root) else { return (false, "Das Repository darf nicht im Vault selbst liegen.") }
+        let before = localRemote
+        localRemote = Self.localPath(remote) != nil   // typed into the settings by the user
+        defer { localRemote = before }
         let r = await git(["ls-remote", "--heads", remote.trimmingCharacters(in: .whitespaces)], workTree: false)
         return r.ok ? (true, "") : (false, Self.explain(r.err))
     }
@@ -149,7 +248,7 @@ final class GitSync {
     // MARK: status
 
     func refreshStatus() async {
-        let st = await git(["status", "--porcelain"])
+        let st = await git(["status", "--porcelain", "--ignore-submodules=all"])
         uncommitted = st.ok ? st.out.split(separator: "\n").count : 0
         // commits not on the server yet (before the first push: all of them)
         let hasRemoteBranch = (await git(["rev-parse", "--verify", "-q", "origin/main"])).ok
@@ -209,7 +308,7 @@ final class GitSync {
         busy = true; defer { busy = false }
         set(.working, "Sichern …")
         let missing = await downloadFromICloud()
-        let add = await git(["add", "-A", "--", "."] + missing.map { ":(exclude,literal)" + $0 })
+        let add = await stageAll(except: missing)
         if !add.ok { set(.error, Self.explain(add.err)); return 0 }
         let deleted = await git(["diff", "--cached", "--name-only", "--diff-filter=D", "-z"])
         for path in deleted.out.split(separator: "\0").map(String.init) where !path.isEmpty {
@@ -326,7 +425,7 @@ final class GitSync {
         busy = true; defer { busy = false }
         set(.working, "Holen …")
         // commit local work first so the merge has something to work with
-        _ = await git(["add", "-A"])
+        _ = await stageAll()
         if !(await git(["diff", "--cached", "--quiet"])).ok {
             let first = !(await git(["rev-parse", "--verify", "-q", "HEAD"])).ok
             _ = await git(["commit", "-q", "-m", first ? "Ordo: erste Sicherung" : "Ordo: vor dem Holen gesichert"])
@@ -337,6 +436,7 @@ final class GitSync {
         guard (await git(["rev-parse", "--verify", "-q", "origin/main"])).ok else { lastPull = Date(); set(.idle); return true }  // empty remote
         let merge = await git(["merge", "--no-edit", "-q", "origin/main"])
         if !merge.ok {
+            await dropNestedRepositories()
             let conflicted = await git(["diff", "--name-only", "--diff-filter=U", "-z"])
             let files = conflicted.out.split(separator: "\0").map(String.init).filter { !$0.isEmpty }
             if files.isEmpty { _ = await git(["merge", "--abort"]); set(.error, Self.explain(merge.err)); return false }

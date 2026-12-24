@@ -139,6 +139,11 @@ final class PDFExporter: NSObject, WKNavigationDelegate {
 
     // MARK: navigation
 
+    /// Only the export page itself, nothing a note could point to.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        SchemeHandler.isAppPage(action.request.url) && action.navigationType != .linkActivated ? .allow : .cancel
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loadContinuation?.resume()
         loadContinuation = nil

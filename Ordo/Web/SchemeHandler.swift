@@ -15,8 +15,9 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url else { return }
-        let parts = url.path.split(separator: "/", omittingEmptySubsequences: true).map { String($0).removingPercentEncoding ?? String($0) }
-        guard let area = parts.first else { return fail(task, url) }
+        // decoded exactly once, and only after splitting: an encoded slash (%2F, %252F) can't hide a folder in a name
+        let parts = url.path(percentEncoded: true).split(separator: "/", omittingEmptySubsequences: true).map { $0.removingPercentEncoding ?? "" }
+        guard let area = parts.first, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." || $0.contains("/") || $0.contains("\0") }) else { return fail(task, url) }
         let rest = parts.dropFirst().joined(separator: "/")
         let fileURL: URL?
         switch area {
@@ -25,10 +26,10 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
         default: fileURL = nil
         }
         // like VaultStore.url(): nothing from hidden folders (.obsidian, .ordo, .trash, .git)
-        guard let fileURL, !rest.contains(".."), area != "vault" || !parts.dropFirst().contains(where: { $0.hasPrefix(".") }),
-              area != "vault" || Self.vaultRoot.map({ FolderRules.isInside(fileURL, root: $0) }) == true,
-              let data = VaultStore.coordinatedRead(fileURL) else {
-            if let fileURL { try? FileManager.default.startDownloadingUbiquitousItem(at: fileURL) }
+        guard let fileURL, area != "vault" || !parts.dropFirst().contains(where: { $0.hasPrefix(".") }),
+              area != "vault" || Self.vaultRoot.map({ FolderRules.isVisible(fileURL, root: $0) }) == true else { return fail(task, url) }
+        guard let data = VaultStore.coordinatedRead(fileURL) else {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: fileURL)
             return fail(task, url)
         }
         var headers = [

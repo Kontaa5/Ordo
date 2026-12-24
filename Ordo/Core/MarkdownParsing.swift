@@ -22,7 +22,8 @@ enum MarkdownParsing {
         pattern: #"(?:^|(?<=[\s(,;]))#([\p{L}\p{N}_/\-]*[\p{L}_/\-][\p{L}\p{N}_/\-]*)"#,
         options: [.anchorsMatchLines])
     private static let wikiRegex = try! NSRegularExpression(pattern: #"(!?)\[\[([^\[\]\n]+?)\]\]"#)
-    private static let mdLinkRegex = try! NSRegularExpression(pattern: #"(!?)\[[^\]\n]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)"#)
+    // no "[" inside label and address, lengths limited: a line of 100 000 "[" must not take minutes
+    private static let mdLinkRegex = try! NSRegularExpression(pattern: #"(!?)\[[^\[\]\n]{0,1000}\]\(([^)\s\[]{1,2000})(?:\s{1,20}"[^"\n]{0,1000}")?\)"#)
     private static let inlineCodeRegex = try! NSRegularExpression(pattern: #"`[^`\n]*`"#)
 
     static func parse(_ text: String) -> ParsedNote {

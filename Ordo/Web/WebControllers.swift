@@ -167,7 +167,8 @@ class WebController: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDele
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let url = action.request.url else { return .cancel }
         // the shell never navigates away from its own pages (a vault .html would otherwise take over)
-        if SchemeHandler.isAppPage(url) { return .allow }
+        // (and a link in a note never opens one of them in place of the app)
+        if SchemeHandler.isAppPage(url), action.navigationType != .linkActivated { return .allow }
         if url.scheme == SchemeHandler.scheme { return .cancel }
         if action.navigationType == .linkActivated { openExternal(url) }
         return .cancel

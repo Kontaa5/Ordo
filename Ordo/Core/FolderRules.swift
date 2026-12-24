@@ -98,6 +98,14 @@ enum FolderRules {
         return real == base || real.hasPrefix(base.hasSuffix("/") ? base : base + "/")
     }
 
+    /// Like `isInside`, and also not in a hidden folder of the vault (a link `Bild.png → .obsidian/…`).
+    static func isVisible(_ url: URL, root: URL) -> Bool {
+        let base = realPath(root), real = realPath(url)
+        if real == base { return true }
+        let prefix = base.hasSuffix("/") ? base : base + "/"
+        return real.hasPrefix(prefix) && !real.dropFirst(prefix.count).split(separator: "/").contains { $0.hasPrefix(".") }
+    }
+
     /// Like realpath(3), but also for paths that don't exist yet: the deepest existing
     /// folder is resolved, the rest is appended (so a new file below a symlinked folder counts as outside).
     static func realPath(_ url: URL) -> String {

@@ -12,7 +12,7 @@ enum ObsidianImport {
         let appJSON = root.appendingPathComponent(".obsidian/app.json")
         guard isObsidianVault(root) else { return nil }
         var s = VaultSettings()
-        guard let data = VaultStore.coordinatedRead(appJSON),
+        guard FolderRules.isInside(appJSON, root: root), let data = VaultStore.coordinatedRead(appJSON),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return s }
 
         if let att = obj["attachmentFolderPath"] as? String {

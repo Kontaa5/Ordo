@@ -141,7 +141,7 @@ final class VaultStore {
         guard !safe.isEmpty else { return root }
         guard !safe.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { return FolderRules.blocked }
         let u = root.appendingPathComponent(safe, isDirectory: false)
-        return FolderRules.isInside(u, root: root) ? u : FolderRules.blocked
+        return FolderRules.isVisible(u, root: root) ? u : FolderRules.blocked
     }
 
 
@@ -159,7 +159,7 @@ final class VaultStore {
     private func loadSettingsAndState() {
         let dec = JSONDecoder()
         let settingsURL = ordoDir.appendingPathComponent("settings.json")
-        let data = Self.coordinatedRead(settingsURL)
+        let data = readOwn(settingsURL)
         if let data, let s = try? dec.decode(VaultSettings.self, from: data) {
             settings = s
         } else if let data, !data.isEmpty {
@@ -170,7 +170,7 @@ final class VaultStore {
             importedFromObsidian = true
             saveSettings()
         }
-        if let data = Self.coordinatedRead(ordoDir.appendingPathComponent("state.json")),
+        if let data = readOwn(ordoDir.appendingPathComponent("state.json")),
            let s = try? dec.decode(VaultState.self, from: data) {
             state = s
         }
@@ -216,7 +216,7 @@ final class VaultStore {
 
     nonisolated static func scan(root: URL) -> ScanResult {
         var r = ScanResult()
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey]
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey]
         // the enumerator hands out resolved paths (/var → /private/var, a link to the iCloud folder):
         // a vault opened through a symlinked path would otherwise list nothing
         let given = root.path.hasSuffix("/") ? String(root.path.dropLast()) : root.path
@@ -245,10 +245,12 @@ final class VaultStore {
                 r.folders.insert(rel)
                 continue
             }
+            if vals?.isRegularFile == false { continue }   // a pipe or device: reading it would block forever
             if name.hasPrefix(".") {
                 // iCloud placeholder of a file that is not downloaded yet: ".Name.md.icloud"
                 if name.hasSuffix(".icloud") {
                     let real = String(name.dropFirst().dropLast(7))
+                    if real.isEmpty || real.hasPrefix(".") { continue }   // "...icloud" would stand for the folder itself
                     let realRel = Paths.join(Paths.folder(rel), real)
                     r.placeholders.append(url.deletingLastPathComponent().appendingPathComponent(real))
                     if Paths.isNote(real) { r.notes[realRel] = ScanEntry(modified: .distantPast, placeholder: true) }
@@ -680,7 +682,7 @@ final class VaultStore {
     private var trashDir: URL { FolderRules.ownFolder(root, ".trash") }
     private var trashRecordURL: URL { trashDir.appendingPathComponent(".ordo-trash.json") }
     private func trashRecords() -> [String: TrashEntry] {
-        guard let d = Self.coordinatedRead(trashRecordURL) else { return [:] }
+        guard let d = readOwn(trashRecordURL) else { return [:] }
         return (try? JSONDecoder().decode([String: TrashEntry].self, from: d)) ?? [:]
     }
     private func saveTrashRecords(_ r: [String: TrashEntry]) {
@@ -969,10 +971,17 @@ final class VaultStore {
 
     // MARK: - coordinated file access (plays nicely with iCloud Drive)
 
+    /// A normal file (or a link to one) – not a pipe, device or folder.
+    nonisolated static func isRegularFile(_ url: URL) -> Bool {
+        var st = stat()
+        return stat(url.path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG
+    }
+
     nonisolated static func coordinatedRead(_ url: URL) -> Data? {
         var result: Data?
         var err: NSError?
         NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [.withoutChanges], error: &err) { u in
+            guard isRegularFile(u) else { return }   // a pipe would block forever, /dev/zero never end
             result = try? Data(contentsOf: u)
         }
         return result

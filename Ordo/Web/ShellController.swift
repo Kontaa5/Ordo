@@ -203,7 +203,9 @@ final class ShellController: WebController {
         case "fetchText":
             // community theme browser: download a stylesheet / list
             guard let url = URL(string: str("url")), url.scheme == "https", url.host == "raw.githubusercontent.com" else { throw HostError(message: "Ungültige Adresse") }
-            let (data, _) = try await URLSession.shared.data(from: url)
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200, response.url?.host == url.host else { throw HostError(message: "Nicht gefunden") }
+            guard data.count < 8_000_000 else { throw HostError(message: "Datei zu groß") }
             return String(decoding: data, as: UTF8.self)
         default: break
         }
@@ -382,7 +384,13 @@ final class ShellController: WebController {
             if let s = body["settings"] { v.applySettingsJSON(s) }
             if v.settings.trashDays != oldDays { v.purgeTrash() }
             #if os(macOS)
-            if before != (v.settings.gitEnabled, v.settings.gitRemote) { app.startGit() }   // switched on/off or new remote
+            if before != (v.settings.gitEnabled, v.settings.gitRemote) {   // switched on/off or new remote
+                // an address typed in right now is the user's consent; only switching Git-Sync on is not
+                // (the vault may have brought an address with it) – then Ordo asks
+                if v.settings.gitRemote != before.1 { GitSync.setConsent(true, v.settings.gitRemote, root: v.root) }
+                else if v.settings.gitEnabled { GitSync.forgetDenial(root: v.root) }
+                app.startGit()
+            }
             #endif
             return v.settingsJSON()
         case "readNote":

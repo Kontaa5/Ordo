@@ -144,7 +144,7 @@ extension VaultStore {
     private var obsidianDir: URL { FolderRules.ownFolder(root, ".obsidian") }
 
     /// Themes, snippets, settings: only from inside the vault, never through a symlinked subfolder.
-    private func readOwn(_ url: URL) -> Data? {
+    func readOwn(_ url: URL) -> Data? {
         FolderRules.isInside(url, root: root) ? Self.coordinatedRead(url) : nil
     }
 
@@ -200,6 +200,7 @@ extension VaultStore {
 
     func installTheme(name: String, css: String) {
         let safe = FolderRules.sanitize(name.replacingOccurrences(of: "/", with: "-"))
+        guard !safe.isEmpty, !safe.hasPrefix(".") else { return }
         writeOwn(Data(css.utf8), to: ordoDir.appendingPathComponent("themes").appendingPathComponent(safe).appendingPathComponent("theme.css"))
     }
 
