@@ -1,6 +1,6 @@
 cask "ordo" do
-  version "0.1.23"
-  sha256 "be8d48927d7cee794ac6fd957a062947045f20e3ed8f54cfadf5084b3c220233"
+  version "0.1.24"
+  sha256 "b3f58f7de7fede12c9a8895c81f58d268dfbc9ad56df886690fc48b13ea05c16"
 
   url "https://raw.githubusercontent.com/Kontaa5/Ordo/releases/Ordo-#{version}.zip"
   name "Ordo"
